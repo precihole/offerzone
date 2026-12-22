@@ -1,234 +1,532 @@
 /**
- * Spin to Win – backend for your own Ecwid store (Cloudflare Worker)
- * ------------------------------------------------------------------
- * What it does
- *   GET  /config  -> wheel labels, colours and popup texts (NO odds)
- *   POST /spin    -> { email } : picks the prize on the server, creates a
- *                    one-time Ecwid discount coupon, returns the code
- *   GET  /leads?key=ADMIN_KEY -> list of emails that played (CSV)
+ * Spin to Win – storefront popup for Ecwid
+ * Ecwid loads this file on every store page (the "customJsUrl" of your custom app).
  *
- * Settings you add in Cloudflare (Worker > Settings > Variables and Secrets)
- *   ECWID_STORE_ID      (Text)    e.g. 11141338
- *   ECWID_SECRET_TOKEN  (Secret)  secret_xxx from Ecwid > Develop apps
- *   ADMIN_KEY           (Secret)  any long password you choose, for /leads
- *   ALLOWED_ORIGINS     (Text)    your store address(es), comma separated,
- *                                 e.g. https://shop.example.com,https://example.company.site
- * KV namespace binding (Worker > Settings > Bindings > KV namespace)
- *   SPINS
+ * CHANGE ONE LINE: put your Cloudflare Worker address below.
+ * Use "DEMO" to try the look without a backend (fake prizes, no real coupons).
  */
+(function () {
+  var API = "https://offerzone.erpadmin-7d5.workers.dev"; // <-- change this
 
-// ===== 1. YOUR PRIZES =====================================================
-// label       : short text printed on the wheel (keep it short)
-// description : full offer text shown to the winner
-// type        : PERCENT (value = % off), ABS (value = ₹ off), SHIPPING (free shipping),
-//               GIFT (free product - see productIds), NONE (no prize)
-// minOrder    : minimum order subtotal in ₹ for the coupon to work (0 = none)
-// productIds  : GIFT only - Ecwid product ID(s) of the free item(s). The coupon then
-//               gives 100% off only on those products. Leave [] and the winner gets a
-//               code to write in the order comments; your team adds the gift by hand.
-// weight      : relative chance. Bigger number = more often (they don't need to add up to 100).
-const SEGMENTS = [
-  { label: "FREE Merch",     description: "Win FREE Precihole merchandise",
-    color: "#C1121F", textColor: "#FFFFFF", type: "GIFT",    value: 100,  minOrder: 0,     productIds: [], weight: 3  },
-  { label: "FREE Accessory", description: "Get a FREE accessory on purchases of ₹10,000 and above",
-    color: "#1D3557", textColor: "#FFFFFF", type: "GIFT",    value: 100,  minOrder: 10000, productIds: [], weight: 5  },
-  { label: "Try again",      description: "No Win - Try your luck again on your next visit",
-    color: "#E9C46A", textColor: "#1D3557", type: "NONE",                                                  weight: 20 },
-  { label: "5% OFF",         description: "Get 5% OFF on orders worth ₹2,500",
-    color: "#2A9D8F", textColor: "#FFFFFF", type: "PERCENT", value: 5,    minOrder: 2500,                  weight: 22 },
-  { label: "Better luck",    description: "No Win - Better luck next time!",
-    color: "#457B9D", textColor: "#FFFFFF", type: "NONE",                                                  weight: 20 },
-  { label: "₹500 OFF",       description: "Get flat ₹500 OFF on orders above ₹5,000.",
-    color: "#F4A261", textColor: "#1D3557", type: "ABS",     value: 500,  minOrder: 5000,                  weight: 10 },
-  { label: "₹100 OFF",       description: "Get flat ₹100 OFF on your next order worth ₹1,000",
-    color: "#6A4C93", textColor: "#FFFFFF", type: "ABS",     value: 100,  minOrder: 1000,                  weight: 25 },
-  { label: "₹1000 OFF",      description: "Get flat ₹1000 OFF on orders above ₹50,000.",
-    color: "#111111", textColor: "#FFD166", type: "ABS",     value: 1000, minOrder: 50000,                 weight: 5  },
-];
-
-// ===== 2. YOUR SETTINGS ===================================================
-const SETTINGS = {
-  title: "Spin to win!",
-  subtitle: "Enter your email for a chance to win a discount on your order.",
-  buttonText: "SPIN",
-  popupDelaySeconds: 8,     // popup appears after this many seconds on the store
-  showAgainAfterDays: 3,    // if the visitor closes without playing
-  couponValidDays: 7,       // coupon expiry
-  couponPrefix: "SPIN",     // codes look like SPIN-7KQ2XA9M
-  maxSpinsPerIpPerDay: 3,   // basic abuse protection
-};
-
-// ===== code below normally needs no changes ===============================
-
-export default {
-  async fetch(request, env) {
-    const cors = corsHeaders(request, env);
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-
-    const url = new URL(request.url);
-    try {
-      if (url.pathname === "/config" && request.method === "GET") {
-        return json({
-          settings: SETTINGS,
-          segments: SEGMENTS.map(s => ({ label: s.label, color: s.color, textColor: s.textColor || "#FFFFFF" })),
-        }, cors);
-      }
-
-      if (url.pathname === "/spin" && request.method === "POST") {
-        return await handleSpin(request, env, cors);
-      }
-
-      if (url.pathname === "/leads" && request.method === "GET") {
-        return await handleLeads(url, env);
-      }
-
-      return json({ error: "Not found" }, cors, 404);
-    } catch (err) {
-      console.log("Spin wheel error:", err && err.stack ? err.stack : err);
-      return json({ error: "Something went wrong. Please try again in a minute." }, cors, 500);
+  // Seasonal look. "christmas" = festive colours, snow and lights. Set to "" after the season.
+  var THEME = "christmas";
+  var THEMES = {
+    christmas: {
+      logo: "https://cdn.prod.website-files.com/6620af48dd64ef7d12853691/6620af48dd64ef7d128536bf_647306cf1599f3a16b7b726d_pspl-logo-white-R1-p-500.png",
+      title: "Christmas Spin & Win",
+      subtitle: "Unwrap a Christmas deal on air rifles, air pistols and shooting accessories. Enter your email and take your shot!",
+      buttonText: "TAKE YOUR SHOT 🎯",
+      // slice colours, used in turn around the wheel
+      palette: [
+        { color: "#B3121F", textColor: "#FFFFFF" },  // Christmas red
+        { color: "#2B2B2B", textColor: "#F3D9A4" },  // Precihole charcoal
+        { color: "#F6EADB", textColor: "#B3121F" },  // Precihole beige
+        { color: "#146B3A", textColor: "#FFFFFF" }   // Christmas green
+      ],
+      target: true   // shooting-target bullseye in the middle of the wheel
     }
-  },
-};
-
-async function handleSpin(request, env, cors) {
-  const body = await request.json().catch(() => ({}));
-  const email = String(body.email || "").trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 200) {
-    return json({ error: "Please enter a valid email address." }, cors, 400);
-  }
-
-  // One spin per email: return the earlier result instead of a new prize
-  const emailKey = "email:" + email;
-  const previous = await env.SPINS.get(emailKey, "json");
-  if (previous) return json({ alreadyPlayed: true, ...previous }, cors);
-
-  // Limit spins per network (IP) per day
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const ipKey = "ip:" + ip;
-  const ipCount = parseInt((await env.SPINS.get(ipKey)) || "0", 10);
-  if (ipCount >= SETTINGS.maxSpinsPerIpPerDay) {
-    return json({ error: "Too many spins from this network today. Please try tomorrow." }, cors, 429);
-  }
-  await env.SPINS.put(ipKey, String(ipCount + 1), { expirationTtl: 86400 });
-
-  // The SERVER decides the prize, so nobody can fake a win from the browser
-  const index = pickWeightedIndex();
-  const seg = SEGMENTS[index];
-
-  let code = null;
-  let expires = null;
-  let manual = false;
-  if (seg.type !== "NONE") {
-    const coupon = await createEcwidCoupon(seg, env);
-    code = coupon.code;
-    expires = coupon.expires;
-    manual = coupon.manual;
-  }
-
-  const result = { index, label: seg.label, description: seg.description || seg.label, win: seg.type !== "NONE", code, expires, manual };
-  await env.SPINS.put(emailKey, JSON.stringify({ ...result, at: new Date().toISOString() }));
-  return json(result, cors);
-}
-
-async function createEcwidCoupon(seg, env) {
-  const code = SETTINGS.couponPrefix + "-" + randomCode(8);
-  const now = new Date();
-  const exp = new Date(now.getTime() + SETTINGS.couponValidDays * 86400000);
-  const expires = exp.toISOString().slice(0, 10);
-
-  // GIFT without product IDs: no Ecwid coupon, the team adds the gift by hand
-  const productIds = (seg.productIds || []).filter(Boolean);
-  if (seg.type === "GIFT" && productIds.length === 0) {
-    return { code, expires, manual: true };
-  }
-
-  const coupon = {
-    name: "Spin to Win - " + seg.label,
-    code: code,
-    discountType: seg.type === "GIFT" ? "PERCENT" : seg.type,   // PERCENT | ABS | SHIPPING
-    discount: seg.type === "GIFT" ? 100 : Number(seg.value || 0),
-    status: "ACTIVE",
-    launchDate: ecwidDate(now),
-    expirationDate: ecwidDate(exp),
-    usesLimit: "SINGLE",               // the code works for one order only
-    applicationLimit: "UNLIMITED",
   };
-  if (Number(seg.minOrder) > 0) coupon.totalLimit = Number(seg.minOrder);
-  if (seg.type === "GIFT") coupon.catalogLimit = { products: productIds.map(Number), categories: [] };
 
-  const res = await fetch(`https://app.ecwid.com/api/v3/${env.ECWID_STORE_ID}/discount_coupons`, {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + env.ECWID_SECRET_TOKEN,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(coupon),
-  });
-  if (!res.ok) {
-    throw new Error("Ecwid coupon API " + res.status + ": " + (await res.text()));
-  }
-  return { code, expires, manual: false };
-}
+  if (window.__spinWheelLoaded) return;
+  window.__spinWheelLoaded = true;
 
-async function handleLeads(url, env) {
-  if (!env.ADMIN_KEY || url.searchParams.get("key") !== env.ADMIN_KEY) {
-    return new Response("Forbidden", { status: 403 });
+  var STORE_KEY = "psw_state_v1";
+  var started = false;
+  var pageType = "";
+
+  // ---------- small storage helpers (storage can be blocked in some browsers) ----------
+  function getState() { try { return JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e) { return null; } }
+  function setState(v) { try { localStorage.setItem(STORE_KEY, JSON.stringify(v)); } catch (e) {} }
+  function shouldShow(settings) {
+    var s = getState();
+    if (!s) return true;
+    if (s.played) return false;
+    if (s.closedAt) return Date.now() - s.closedAt > (settings.showAgainAfterDays || 3) * 86400000;
+    return true;
   }
-  const rows = [["email", "prize", "offer", "coupon", "gift_added_by_hand", "expires", "played_at"]];
-  let cursor;
-  do {
-    const page = await env.SPINS.list({ prefix: "email:", cursor });
-    for (const k of page.keys) {
-      const v = (await env.SPINS.get(k.name, "json")) || {};
-      rows.push([k.name.slice(6), v.label || "", v.description || "", v.code || "", v.manual ? "yes" : "", v.expires || "", v.at || ""]);
+
+  // ---------- backend calls ----------
+  var DEMO_CFG = {
+    settings: { title: "Spin to win!", subtitle: "Enter your email for a chance to win a discount on your order.", buttonText: "SPIN", popupDelaySeconds: 1, showAgainAfterDays: 3 },
+    segments: [
+      { label: "FREE Merch", color: "#C1121F", textColor: "#FFFFFF" },
+      { label: "FREE Accessory", color: "#1D3557", textColor: "#FFFFFF" },
+      { label: "Try again", color: "#E9C46A", textColor: "#1D3557" },
+      { label: "5% OFF", color: "#2A9D8F", textColor: "#FFFFFF" },
+      { label: "Better luck", color: "#457B9D", textColor: "#FFFFFF" },
+      { label: "₹500 OFF", color: "#F4A261", textColor: "#1D3557" },
+      { label: "₹100 OFF", color: "#6A4C93", textColor: "#FFFFFF" },
+      { label: "₹1000 OFF", color: "#111111", textColor: "#FFD166" }
+    ]
+  };
+  function getConfig() {
+    if (API === "DEMO") return Promise.resolve(DEMO_CFG);
+    return fetch(API + "/config").then(function (r) { return r.json(); });
+  }
+  function doSpin(email) {
+    if (API === "DEMO") {
+      var i = Math.floor(Math.random() * DEMO_CFG.segments.length);
+      var none = /try again|better luck/i.test(DEMO_CFG.segments[i].label);
+      return new Promise(function (ok) {
+        setTimeout(function () { ok({ index: i, label: DEMO_CFG.segments[i].label, description: DEMO_CFG.segments[i].label, win: !none, code: none ? null : "SPIN-DEMO1234", expires: "2026-12-31", manual: /FREE/.test(DEMO_CFG.segments[i].label) }); }, 400);
+      });
     }
-    cursor = page.list_complete ? null : page.cursor;
-  } while (cursor);
-  const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
-  return new Response(csv, {
-    headers: { "Content-Type": "text/csv", "Content-Disposition": 'attachment; filename="spin-wheel-leads.csv"' },
-  });
-}
-
-// ---------- helpers ----------
-function pickWeightedIndex() {
-  const total = SEGMENTS.reduce((s, x) => s + Math.max(0, x.weight || 0), 0);
-  const r = (crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296) * total;
-  let acc = 0;
-  for (let i = 0; i < SEGMENTS.length; i++) {
-    acc += Math.max(0, SEGMENTS[i].weight || 0);
-    if (r < acc) return i;
+    return fetch(API + "/spin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email })
+    }).then(function (r) {
+      return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || "Error"); return d; });
+    });
   }
-  return SEGMENTS.length - 1;
-}
 
-function randomCode(len) {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I to avoid confusion
-  const bytes = crypto.getRandomValues(new Uint8Array(len));
-  return Array.from(bytes, b => chars[b % chars.length]).join("");
-}
+  // ---------- start ----------
+  function start() {
+    if (started) return;
+    started = true;
+    getConfig().then(function (cfg) {
+      if (!cfg || !cfg.segments || !shouldShow(cfg.settings)) return;
+      setTimeout(function () {
+        if (pageType.indexOf("CHECKOUT") === 0) {           // don't interrupt checkout
+          var waitOff = setInterval(function () {
+            if (pageType.indexOf("CHECKOUT") !== 0) { clearInterval(waitOff); openPopup(cfg); }
+          }, 2000);
+          return;
+        }
+        openPopup(cfg);
+      }, (cfg.settings.popupDelaySeconds || 8) * 1000);
+    }).catch(function (e) { console.log("[SpinWheel] config error", e); });
+  }
 
-function ecwidDate(d) {
-  const p = n => String(n).padStart(2, "0");
-  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ` +
-         `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())} +0000`;
-}
+  var tries = 0;
+  (function waitForEcwid() {
+    if (window.Ecwid && Ecwid.OnAPILoaded && Ecwid.OnPageLoaded) {
+      Ecwid.OnPageLoaded.add(function (page) { pageType = String((page && page.type) || ""); });
+      Ecwid.OnAPILoaded.add(start);
+    } else if (tries++ < 50) {
+      setTimeout(waitForEcwid, 200);
+    } else {
+      start(); // Ecwid not found (e.g. a test page): start anyway
+    }
+  })();
 
-function corsHeaders(request, env) {
-  const origin = request.headers.get("Origin") || "";
-  const allowed = String(env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean);
-  const allowOrigin = allowed.length === 0 ? "*" : (allowed.includes(origin) ? origin : allowed[0]);
-  return {
-    "Access-Control-Allow-Origin": allowOrigin,
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
-    "Vary": "Origin",
-  };
-}
+  // ---------- popup UI ----------
+  var CSS =
+    ".psw-overlay{position:fixed;inset:0;background:rgba(10,15,30,.6);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;font-family:inherit;animation:psw-fade .25s ease}" +
+    "@keyframes psw-fade{from{opacity:0}to{opacity:1}}" +
+    ".psw-card{position:relative;background:#fff;border-radius:16px;max-width:760px;width:100%;display:flex;gap:24px;align-items:center;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.35);box-sizing:border-box}" +
+    ".psw-wheelbox{position:relative;flex:0 0 auto;width:320px;height:320px}" +
+    ".psw-wheelbox canvas{width:320px;height:320px;display:block}" +
+    ".psw-pointer{position:absolute;top:-6px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:16px solid transparent;border-right:16px solid transparent;border-top:30px solid #111;filter:drop-shadow(0 2px 2px rgba(0,0,0,.3));z-index:2}" +
+    ".psw-side{flex:1 1 auto;min-width:0;color:#1d1d1f}" +
+    ".psw-side h2{margin:0 0 8px;font-size:28px;line-height:1.15}" +
+    ".psw-side p{margin:0 0 16px;font-size:15px;line-height:1.45;color:#444}" +
+    ".psw-input{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #ccc;border-radius:10px;font-size:16px;margin-bottom:10px}" +
+    ".psw-btn{width:100%;padding:13px 16px;border:0;border-radius:10px;background:#E63946;color:#fff;font-size:17px;font-weight:700;letter-spacing:.5px;cursor:pointer}" +
+    ".psw-btn[disabled]{opacity:.6;cursor:default}" +
+    ".psw-err{color:#c0392b;font-size:14px;min-height:18px;margin-top:8px}" +
+    ".psw-close{position:absolute;top:10px;right:14px;background:none;border:0;font-size:26px;line-height:1;color:#888;cursor:pointer}" +
+    ".psw-code{display:flex;gap:8px;margin:12px 0 6px}" +
+    ".psw-code input{flex:1;font-size:20px;font-weight:700;letter-spacing:1px;text-align:center;padding:10px;border:2px dashed #E63946;border-radius:10px;background:#fff7f7;color:#1d1d1f;min-width:0}" +
+    ".psw-code button{padding:0 16px;border:0;border-radius:10px;background:#1D3557;color:#fff;font-weight:600;cursor:pointer}" +
+    ".psw-small{font-size:13px;color:#666}" +
+    ".psw-note{font-size:12px;color:#888;margin-top:10px}" +
+    // ---- Christmas theme ----
+    ".psw-xmas{background:radial-gradient(ellipse at 50% 0%,rgba(28,52,104,.94),rgba(6,12,30,.96) 70%)}" +
+    ".psw-moon{position:absolute;top:5%;right:7%;width:70px;height:70px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#FFFBE6,#F3D9A4);box-shadow:0 0 50px 14px rgba(255,236,180,.35);z-index:0}" +
+    ".psw-sleigh{position:absolute;top:8%;left:0;width:280px;z-index:0;filter:drop-shadow(0 0 6px rgba(255,214,120,.8));animation:psw-fly 13s linear infinite}" +
+    "@keyframes psw-fly{0%{transform:translate(-320px,40px) rotate(-4deg)}50%{transform:translate(45vw,-6px) rotate(2deg)}100%{transform:translate(110vw,30px) rotate(-3deg)}}" +
+    ".psw-xmas .psw-card{max-width:840px;background:#FFFCF7;overflow:hidden;padding:104px 28px 40px 96px;z-index:1}" +
+    ".psw-band{position:absolute;left:0;right:0;top:0;height:52px;background:#2B2B2B;display:flex;align-items:center;justify-content:center;gap:10px;color:#F3D9A4;font-size:13px;letter-spacing:2px;text-transform:uppercase;z-index:3}" +
+    ".psw-band img{height:26px;display:block}" +
+    ".psw-band:after{content:'';position:absolute;left:0;right:0;bottom:-10px;height:10px;background:repeating-linear-gradient(135deg,#B3121F 0 14px,#fff 14px 28px,#146B3A 28px 42px,#fff 42px 56px)}" +
+    ".psw-orn{position:absolute;top:62px;width:2px;background:#C9A227;transform-origin:top center;animation:psw-swing 2.8s ease-in-out infinite;z-index:2}" +
+    ".psw-orn:after{content:'';position:absolute;bottom:-15px;left:-7px;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0 2px,var(--c) 3px);box-shadow:0 0 8px var(--c)}" +
+    ".psw-orn:before{content:'';position:absolute;bottom:-2px;left:-3px;width:8px;height:4px;background:#C9A227;border-radius:1px}" +
+    "@keyframes psw-swing{0%,100%{transform:rotate(9deg)}50%{transform:rotate(-9deg)}}" +
+    ".psw-drift{position:absolute;left:0;right:0;bottom:0;height:34px;z-index:3;pointer-events:none}" +
+    ".psw-xmas .psw-side h2{color:#B3121F;display:flex;align-items:center;gap:10px}" +
+    ".psw-xmas .psw-side h2 svg{flex:0 0 auto}" +
+    ".psw-xmas .psw-close{color:#F3D9A4;top:12px;z-index:6}" +
+    ".psw-xmas .psw-btn{background:linear-gradient(180deg,#1A8A4A,#11603A);animation:psw-pulse 1.8s infinite}" +
+    ".psw-xmas .psw-btn[disabled]{animation:none}" +
+    "@keyframes psw-pulse{0%{box-shadow:0 0 0 0 rgba(26,138,74,.6)}70%{box-shadow:0 0 0 14px rgba(26,138,74,0)}100%{box-shadow:0 0 0 0 rgba(26,138,74,0)}}" +
+    ".psw-xmas .psw-code input{border-color:#146B3A;background:#F2FBF5}" +
+    ".psw-xmas .psw-code button{background:#B3121F}" +
+    ".psw-xmas .psw-pointer{border-top-color:#D4A017}" +
+    ".psw-snow{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0}" +
+    ".psw-flake{position:absolute;top:-24px;color:#fff;opacity:.9;text-shadow:0 0 4px rgba(255,255,255,.8);animation:psw-fall linear infinite}" +
+    "@keyframes psw-fall{0%{transform:translate(0,-24px) rotate(0)}50%{transform:translate(18px,50vh) rotate(180deg)}100%{transform:translate(-12px,105vh) rotate(360deg)}}" +
+    ".psw-bulb{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;z-index:3;box-shadow:0 0 8px 2px currentColor;background:currentColor;animation:psw-twinkle 1.2s ease-in-out infinite}" +
+    "@keyframes psw-twinkle{0%,100%{opacity:1}50%{opacity:.35}}" +
+    ".psw-spinning .psw-bulb{animation-duration:.25s}" +
+    // Santa
+    ".psw-santa{position:absolute;left:-90px;bottom:-34px;width:124px;height:155px;z-index:5;transform-origin:50% 100%;animation:psw-bob 2.4s ease-in-out infinite}" +
+    ".psw-santa svg{width:100%;height:100%;display:block;overflow:visible}" +
+    "@keyframes psw-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}" +
+    ".psw-arm{transform-box:fill-box;transform-origin:0% 50%;transform:rotate(-30deg)}" +
+    ".psw-santa.psw-push{animation:psw-lean 1s ease-in-out}" +
+    "@keyframes psw-lean{0%{transform:none}30%{transform:rotate(-6deg) translateX(-4px)}60%{transform:rotate(9deg) translateX(10px)}100%{transform:none}}" +
+    ".psw-push .psw-arm{animation:psw-shove 1s ease-in-out forwards}" +
+    "@keyframes psw-shove{0%{transform:rotate(-30deg)}30%{transform:rotate(-75deg)}60%{transform:rotate(30deg)}100%{transform:rotate(-15deg)}}" +
+    ".psw-santa.psw-cheer{animation:psw-jump .5s ease-in-out 3}" +
+    "@keyframes psw-jump{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}" +
+    ".psw-cheer .psw-arm{animation:psw-wave .3s ease-in-out 10 alternate}" +
+    "@keyframes psw-wave{from{transform:rotate(-95deg)}to{transform:rotate(-55deg)}}" +
+    ".psw-bubble{position:absolute;left:-84px;bottom:124px;background:#fff;color:#B3121F;font-weight:800;font-size:14px;padding:7px 11px;border-radius:14px;box-shadow:0 4px 12px rgba(0,0,0,.25);opacity:0;transform:scale(.5);transform-origin:20% 100%;transition:opacity .2s,transform .25s cubic-bezier(.3,1.7,.5,1);z-index:6;white-space:nowrap;pointer-events:none}" +
+    ".psw-bubble:after{content:'';position:absolute;left:26px;bottom:-7px;border:7px solid transparent;border-bottom:0;border-top-color:#fff}" +
+    ".psw-bubble.psw-show{opacity:1;transform:scale(1)}" +
+    // win burst
+    ".psw-burst{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:7}" +
+    ".psw-piece{position:absolute;top:-34px;animation:psw-drop linear forwards}" +
+    "@keyframes psw-drop{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(620px) rotate(600deg);opacity:.2}}" +
+    ".psw-deco{position:absolute;font-size:28px;line-height:1;z-index:4;pointer-events:none}" +
+    "@media (prefers-reduced-motion:reduce){.psw-flake,.psw-sleigh{display:none}.psw-bulb,.psw-orn,.psw-santa,.psw-xmas .psw-btn{animation:none!important}}" +
+    "@media (max-width:640px){.psw-deco{display:none}.psw-xmas .psw-card{padding:92px 16px 34px}.psw-band span{display:none}.psw-santa{left:-50px;bottom:-6px;width:80px;height:100px}.psw-bubble{left:-40px;bottom:96px;font-size:12px}.psw-xmas .psw-wheelbox{margin-bottom:8px}.psw-sleigh{width:190px}.psw-moon{width:44px;height:44px}.psw-card{flex-direction:column;padding:20px 16px;gap:12px}.psw-wheelbox,.psw-wheelbox canvas{width:260px;height:260px}.psw-side{width:100%;text-align:center}.psw-side h2{font-size:22px}}";
 
-function json(data, cors, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { "Content-Type": "application/json", ...cors },
-  });
-}
+  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
+  function openPopup(cfg) {
+    if (document.querySelector(".psw-overlay")) return;
+    var st = cfg.settings || {};
+    var segs = cfg.segments;
+    var theme = THEMES[THEME];
+    if (theme) {
+      st = Object.assign({}, st, { title: theme.title, subtitle: theme.subtitle, buttonText: theme.buttonText });
+      segs = segs.map(function (sg, i) {
+        var pc = theme.palette[i % theme.palette.length];
+        // avoid two equal colours meeting where the wheel closes
+        if (i === segs.length - 1 && segs.length % theme.palette.length === 1) pc = theme.palette[1];
+        return Object.assign({}, sg, { color: pc.color, textColor: pc.textColor });
+      });
+    }
+
+    var style = el("style"); style.textContent = CSS; document.head.appendChild(style);
+    var overlay = el("div", "psw-overlay");
+    var card = el("div", "psw-card");
+    var close = el("button", "psw-close", "&times;"); close.setAttribute("aria-label", "Close");
+    var wheelBox = el("div", "psw-wheelbox");
+    var pointer = el("div", "psw-pointer");
+    var canvas = document.createElement("canvas");
+    var side = el("div", "psw-side");
+    side.innerHTML =
+      "<h2>" + esc(st.title || "Spin to win!") + "</h2>" +
+      "<p>" + esc(st.subtitle || "") + "</p>" +
+      '<input class="psw-input" type="email" placeholder="Your email address" autocomplete="email">' +
+      '<button class="psw-btn">' + esc(st.buttonText || "SPIN") + "</button>" +
+      '<div class="psw-err"></div>' +
+      '<div class="psw-note">One spin per email. Coupons are single-use.</div>';
+
+    wheelBox.appendChild(pointer); wheelBox.appendChild(canvas);
+    card.appendChild(close); card.appendChild(wheelBox); card.appendChild(side);
+    overlay.appendChild(card); document.body.appendChild(overlay);
+    var fx = theme ? decorateChristmas(overlay, card, wheelBox) : null;
+
+    var wheel = makeWheel(canvas, segs, theme && theme.target);
+    wheel.draw(0);
+
+    // slow "attract" rotation until the customer spins
+    var idle = !!theme && !(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+    (function idleLoop() {
+      if (!idle || !document.body.contains(canvas)) return;
+      wheel.draw(wheel.current() + 0.0045);
+      requestAnimationFrame(idleLoop);
+    })();
+
+    var input = side.querySelector(".psw-input");
+    var btn = side.querySelector(".psw-btn");
+    var err = side.querySelector(".psw-err");
+    var spinning = false;
+
+    function closePopup() {
+      if (spinning) return;
+      var s = getState() || {};
+      if (!s.played) setState({ closedAt: Date.now() });
+      overlay.remove();
+    }
+    close.onclick = closePopup;
+    overlay.addEventListener("click", function (e) { if (e.target === overlay) closePopup(); });
+
+    btn.onclick = function () {
+      var email = input.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { err.textContent = "Please enter a valid email address."; return; }
+      err.textContent = "";
+      btn.disabled = true; btn.textContent = "Spinning…"; spinning = true;
+
+      doSpin(email).then(function (res) {
+        idle = false;
+        var show = function () {
+          spinning = false;
+          setState({ played: true });
+          showResult(side, res);
+          if (fx && !res.alreadyPlayed) fx.afterSpin(res);
+        };
+        if (res.alreadyPlayed) { wheel.draw(wheel.angleFor(res.index)); show(); }
+        else if (fx) fx.beforeSpin(function () { wheel.spinTo(res.index, show); });
+        else wheel.spinTo(res.index, show);
+      }).catch(function (e) {
+        spinning = false; btn.disabled = false; btn.textContent = st.buttonText || "SPIN";
+        err.textContent = e.message || "Something went wrong. Please try again.";
+      });
+    };
+  }
+
+  function showResult(side, res) {
+    var offer = esc(res.description || res.label);
+    var isWin = res.win !== undefined ? res.win : !!res.code;
+    if (isWin && res.code) {
+      var how = res.manual
+        ? "Write this code in the <b>order comments</b> at checkout and we will add your gift to the order:"
+        : "Use this code at checkout:";
+      side.innerHTML =
+        "<h2>" + (res.alreadyPlayed ? "You already played!" : "🎉 Congratulations!") + "</h2>" +
+        '<p style="font-size:17px;color:#1d1d1f;font-weight:600">' + offer + "</p>" +
+        "<p>" + how + "</p>" +
+        '<div class="psw-code"><input readonly value="' + esc(res.code) + '"><button>Copy</button></div>' +
+        (res.expires ? '<div class="psw-small">Valid until ' + esc(res.expires) + " · one order only</div>" : "") +
+        '<button class="psw-btn" style="margin-top:16px">Continue shopping</button>';
+      var codeInput = side.querySelector(".psw-code input");
+      var copyBtn = side.querySelector(".psw-code button");
+      copyBtn.onclick = function () {
+        var done = function () { copyBtn.textContent = "Copied!"; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(res.code).then(done, function () { codeInput.select(); document.execCommand("copy"); done(); });
+        else { codeInput.select(); document.execCommand("copy"); done(); }
+      };
+    } else {
+      side.innerHTML =
+        "<h2>" + (res.alreadyPlayed ? "You already played" : "So close!") + "</h2>" +
+        "<p>" + offer + "</p>" +
+        '<button class="psw-btn" style="margin-top:8px">Continue shopping</button>';
+    }
+    side.querySelector(".psw-btn:last-child").onclick = function () {
+      var o = document.querySelector(".psw-overlay"); if (o) o.remove();
+    };
+  }
+
+  // ---------- Christmas decorations ----------
+  var SANTA_SVG =
+    '<svg viewBox="0 0 124 155" aria-hidden="true">' +
+    // boots + legs
+    '<rect x="38" y="122" width="16" height="18" fill="#9E0F1E"/><rect x="66" y="122" width="16" height="18" fill="#9E0F1E"/>' +
+    '<rect x="33" y="136" width="24" height="14" rx="6" fill="#1B1B1B"/><rect x="63" y="136" width="24" height="14" rx="6" fill="#1B1B1B"/>' +
+    // body
+    '<path d="M22 126 Q16 80 60 72 Q104 80 98 126 Z" fill="#C8102E"/>' +
+    '<rect x="56" y="78" width="8" height="42" fill="#fff"/>' +
+    '<rect x="20" y="117" width="80" height="11" rx="5.5" fill="#fff"/>' +
+    '<rect x="21" y="101" width="78" height="10" fill="#1B1B1B"/>' +
+    '<rect x="52" y="98.5" width="16" height="15" rx="2" fill="none" stroke="#D4A017" stroke-width="3"/>' +
+    // left arm on the hip
+    '<path d="M30 84 Q12 98 20 114" stroke="#C8102E" stroke-width="13" fill="none" stroke-linecap="round"/>' +
+    '<rect x="13" y="108" width="14" height="5" rx="2" fill="#fff" transform="rotate(20 20 110)"/>' +
+    '<circle cx="21" cy="117" r="7" fill="#1B1B1B"/>' +
+    // head
+    '<circle cx="60" cy="50" r="18" fill="#F6C9A8"/>' +
+    '<circle cx="49" cy="55" r="4.5" fill="#F28B82" opacity=".75"/><circle cx="71" cy="55" r="4.5" fill="#F28B82" opacity=".75"/>' +
+    '<path d="M48 41 q5 -3 9 0 M63 41 q5 -3 9 0" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/>' +
+    '<circle cx="53" cy="47" r="2.6" fill="#222"/><circle cx="67" cy="47" r="2.6" fill="#222"/>' +
+    '<circle cx="53.8" cy="46.2" r=".8" fill="#fff"/><circle cx="67.8" cy="46.2" r=".8" fill="#fff"/>' +
+    '<path d="M40 52 Q40 90 60 94 Q80 90 80 52 Q74 66 60 66 Q46 66 40 52Z" fill="#fff"/>' +
+    '<path d="M60 59 Q51 52 44 60 Q52 64 60 61 Q68 64 76 60 Q69 52 60 59Z" fill="#fff" stroke="#E6E6E6" stroke-width=".8"/>' +
+    '<ellipse cx="60" cy="68" rx="5" ry="3" fill="#B3121F"/>' +
+    '<circle cx="60" cy="55" r="3.6" fill="#E98A6E"/>' +
+    // hat
+    '<path d="M40 40 Q46 10 72 9 Q96 11 104 34 L95 37 Q88 23 76 25 Q82 33 80 40 Z" fill="#C8102E"/>' +
+    '<circle cx="102" cy="38" r="7" fill="#fff"/>' +
+    '<rect x="36" y="33" width="48" height="11" rx="5.5" fill="#fff"/>' +
+    // right arm (animated) - reaches toward the wheel
+    '<g class="psw-arm"><path d="M88 88 L116 88" stroke="#C8102E" stroke-width="13" stroke-linecap="round"/>' +
+    '<rect x="108" y="81" width="6" height="14" rx="2" fill="#fff"/><circle cx="121" cy="88" r="7" fill="#1B1B1B"/></g>' +
+    '</svg>';
+
+  function deer(dx, nose) {
+    return '<g transform="translate(' + dx + ',0)">' +
+      '<ellipse cx="0" cy="40" rx="14" ry="6.5"/>' +
+      '<path d="M10 37 L16 25 L23 25 L24 29 L18 31 L15 40Z"/>' +
+      '<path d="M17 25 L13 16 M17 23 L21 15 M14 19 L10 17 M20 18 L24 16" stroke="#FFD98A" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+      '<path d="M-9 44 L-15 54 M-5 45 L-3 56 M6 45 L11 55 M10 43 L17 51" stroke="#FFD98A" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
+      (nose ? '<circle cx="24.5" cy="28" r="2.6" fill="#FF4D4D"/>' : '') + '</g>';
+  }
+  var SLEIGH_SVG =
+    '<svg viewBox="0 0 280 70" aria-hidden="true"><g fill="#FFD98A">' +
+    '<path d="M102 40 Q160 30 252 34" stroke="#FFD98A" stroke-width="1.2" fill="none"/>' +
+    deer(160) + deer(198) + deer(236, true) +
+    '<circle cx="44" cy="26" r="11"/>' +                                       // gift sack
+    '<circle cx="66" cy="18" r="6"/><path d="M60 16 L70 6 L74 15Z"/><rect x="59" y="22" width="15" height="14" rx="4"/>' + // santa
+    '<path d="M24 28 Q24 50 42 52 L90 52 Q100 52 102 42 L94 42 Q92 47 86 47 L44 47 Q34 45 34 28Z"/>' +
+    '<path d="M18 59 L98 59 Q108 59 108 51" stroke="#FFD98A" stroke-width="3" fill="none" stroke-linecap="round"/>' +
+    '<path d="M38 52 L36 59 M84 52 L86 59" stroke="#FFD98A" stroke-width="2.5"/>' +
+    '</g></svg>';
+
+  function decorateChristmas(overlay, card, wheelBox) {
+    overlay.className += " psw-xmas";
+    var t = THEMES[THEME] || {};
+    // night sky: moon, flying sleigh, snow
+    overlay.insertBefore(el("div", "psw-moon"), overlay.firstChild);
+    overlay.insertBefore(el("div", "psw-sleigh", SLEIGH_SVG), overlay.firstChild);
+    var snow = el("div", "psw-snow");
+    for (var i = 0; i < 50; i++) {
+      var f = el("span", "psw-flake", Math.random() < 0.55 ? "❄" : "•");
+      f.style.left = (Math.random() * 100) + "%";
+      f.style.fontSize = (10 + Math.random() * 16) + "px";
+      f.style.animationDuration = (7 + Math.random() * 8) + "s";
+      f.style.animationDelay = (-Math.random() * 15) + "s";
+      snow.appendChild(f);
+    }
+    overlay.insertBefore(snow, overlay.firstChild);
+    // twinkling lights around the wheel
+    var colors = ["#FFD166", "#FF4D4D", "#3DDC84", "#FFFFFF"];
+    for (var j = 0; j < 16; j++) {
+      var a = (j / 16) * 2 * Math.PI;
+      var b = el("span", "psw-bulb");
+      b.style.left = (50 + 49.2 * Math.cos(a)) + "%";
+      b.style.top = (50 + 49.2 * Math.sin(a)) + "%";
+      b.style.color = colors[j % colors.length];
+      b.style.animationDelay = ((j % 4) * 0.3) + "s";
+      wheelBox.appendChild(b);
+    }
+    // brand band with the Precihole Sports logo
+    var band = el("div", "psw-band", (t.logo ? '<img alt="Precihole Sports" src="' + t.logo + '">' : "") + "<span>· Merry Christmas ·</span>");
+    card.insertBefore(band, card.firstChild);
+    // swinging ornaments under the band
+    var orn = [["6%", 14, "#D4A017"], ["17%", 22, "#B3121F"], ["28%", 10, "#146B3A"], ["40%", 18, "#2F6FD1"], ["86%", 12, "#B3121F"], ["94%", 20, "#D4A017"]];
+    for (var k = 0; k < orn.length; k++) {
+      var o = el("span", "psw-orn");
+      o.style.left = orn[k][0]; o.style.height = orn[k][1] + "px";
+      o.style.setProperty("--c", orn[k][2]);
+      o.style.animationDelay = (-k * 0.45) + "s";
+      card.appendChild(o);
+    }
+    // crosshair icon next to the title
+    var h2 = card.querySelector(".psw-side h2");
+    if (h2) h2.insertAdjacentHTML("afterbegin", CROSSHAIR);
+    // snow drift along the bottom + tree
+    card.appendChild(el("div", "psw-drift",
+      '<svg viewBox="0 0 840 34" preserveAspectRatio="none" width="100%" height="34"><path d="M0 34 L0 18 Q40 4 90 16 T190 14 T300 18 T410 10 T520 18 T630 12 T740 18 T840 10 L840 34Z" fill="#fff"/><path d="M0 34 L0 24 Q60 14 120 24 T260 22 T400 26 T540 20 T680 26 T840 20 L840 34Z" fill="#EAF2FB"/></svg>'));
+    var tree = el("div", "psw-deco", "🎄"); tree.style.right = "18px"; tree.style.bottom = "16px";
+    card.appendChild(tree);
+    // Santa standing next to the wheel
+    var santa = el("div", "psw-santa", SANTA_SVG);
+    var bubble = el("div", "psw-bubble", "");
+    wheelBox.appendChild(santa); wheelBox.appendChild(bubble);
+
+    function say(text, ms) {
+      bubble.textContent = text;
+      bubble.className = "psw-bubble psw-show";
+      clearTimeout(say.t);
+      if (ms) say.t = setTimeout(function () { bubble.className = "psw-bubble"; }, ms);
+    }
+    setTimeout(function () { say("Ho ho ho! Try your luck!", 3500); }, 900);
+
+    return {
+      // Santa shoves the wheel, then the spin starts
+      beforeSpin: function (go) {
+        say("Ho ho ho! Here goes!", 2600);
+        santa.className = "psw-santa psw-push";
+        wheelBox.className += " psw-spinning";
+        setTimeout(go, 520);                     // wheel starts as the arm swings through
+        setTimeout(function () { santa.className = "psw-santa"; }, 1050);
+      },
+      afterSpin: function (res) {
+        wheelBox.className = wheelBox.className.replace(" psw-spinning", "");
+        var win = res.win !== undefined ? res.win : !!res.code;
+        if (win) {
+          say("Ho ho ho! You won! 🎉", 4000);
+          santa.className = "psw-santa psw-cheer";
+          setTimeout(function () { santa.className = "psw-santa"; }, 1700);
+          burst(card);
+        } else {
+          say("Ho ho ho! Next time!", 3500);
+        }
+      }
+    };
+  }
+
+  function burst(card) {
+    var box = el("div", "psw-burst");
+    var items = ["🎁", "⭐", "❄️", "🎄", "🔔", "✨", "🎁", "⭐"];
+    for (var i = 0; i < 40; i++) {
+      var p = el("span", "psw-piece", items[i % items.length]);
+      p.style.left = (Math.random() * 100) + "%";
+      p.style.fontSize = (16 + Math.random() * 16) + "px";
+      p.style.animationDuration = (1.8 + Math.random() * 1.6) + "s";
+      p.style.animationDelay = (Math.random() * 0.6) + "s";
+      box.appendChild(p);
+    }
+    card.appendChild(box);
+    setTimeout(function () { box.remove(); }, 4200);
+  }
+  var CROSSHAIR = '<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="12" fill="none" stroke="#B3121F" stroke-width="2.5"/><circle cx="15" cy="15" r="6" fill="none" stroke="#146B3A" stroke-width="2.5"/><circle cx="15" cy="15" r="2" fill="#B3121F"/><path d="M15 0v7M15 23v7M0 15h7M23 15h7" stroke="#2B2B2B" stroke-width="2"/></svg>';
+
+  // ---------- wheel drawing + animation ----------
+  function makeWheel(canvas, segs, targetCap) {
+    var dpr = window.devicePixelRatio || 1;
+    var size = 640;                       // drawn at high res, shown at CSS size
+    canvas.width = size * dpr; canvas.height = size * dpr;
+    var ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    var n = segs.length, arc = (2 * Math.PI) / n, r = size / 2 - 12, c = size / 2;
+    var current = 0;
+
+    function draw(rot) {
+      current = rot;
+      ctx.clearRect(0, 0, size, size);
+      // outer ring
+      ctx.beginPath(); ctx.arc(c, c, r + 10, 0, 2 * Math.PI); ctx.fillStyle = targetCap ? "#2B2B2B" : "#111"; ctx.fill();
+      for (var i = 0; i < n; i++) {
+        var a0 = rot - Math.PI / 2 + i * arc, a1 = a0 + arc;
+        ctx.beginPath(); ctx.moveTo(c, c); ctx.arc(c, c, r, a0, a1); ctx.closePath();
+        ctx.fillStyle = segs[i].color; ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 2; ctx.stroke();
+        // label
+        ctx.save();
+        ctx.translate(c, c); ctx.rotate(a0 + arc / 2);
+        ctx.textAlign = "right"; ctx.textBaseline = "middle";
+        ctx.fillStyle = segs[i].textColor || "#fff";
+        var fs = n > 8 ? 24 : 30;
+        ctx.font = "bold " + fs + "px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+        var text = segs[i].label;
+        while (ctx.measureText(text).width > r - 70 && fs > 14) { fs -= 2; ctx.font = "bold " + fs + "px system-ui, sans-serif"; }
+        ctx.fillText(text, r - 22, 0);
+        ctx.restore();
+      }
+      // centre cap
+      if (targetCap) {
+        // shooting target: rings + crosshair
+        var rings = [[54, "#2B2B2B"], [48, "#FFFFFF"], [38, "#B3121F"], [28, "#FFFFFF"], [18, "#B3121F"], [9, "#D4A017"]];
+        for (var k = 0; k < rings.length; k++) {
+          ctx.beginPath(); ctx.arc(c, c, rings[k][0], 0, 2 * Math.PI); ctx.fillStyle = rings[k][1]; ctx.fill();
+        }
+        ctx.strokeStyle = "rgba(43,43,43,.75)"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(c - 48, c); ctx.lineTo(c + 48, c); ctx.moveTo(c, c - 48); ctx.lineTo(c, c + 48); ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(c, c, 44, 0, 2 * Math.PI); ctx.fillStyle = "#fff"; ctx.fill();
+        ctx.lineWidth = 6; ctx.strokeStyle = "#111"; ctx.stroke();
+        ctx.beginPath(); ctx.arc(c, c, 14, 0, 2 * Math.PI); ctx.fillStyle = "#E63946"; ctx.fill();
+      }
+    }
+
+    // rotation that puts the middle of segment i under the top pointer
+    function angleFor(i) {
+      var t = -(i + 0.5) * arc;
+      return ((t % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    }
+
+    function spinTo(index, done) {
+      var jitter = (Math.random() - 0.5) * arc * 0.6;     // land a bit off-centre, looks natural
+      var start = current % (2 * Math.PI);
+      var target = 6 * 2 * Math.PI + angleFor(index) + jitter;
+      var dur = 5200, t0 = null;
+      function step(ts) {
+        if (!t0) t0 = ts;
+        var p = Math.min(1, (ts - t0) / dur);
+        var e = 1 - Math.pow(1 - p, 4);                   // ease-out
+        draw(start + (target - start) * e);
+        if (p < 1) requestAnimationFrame(step); else done && done();
+      }
+      requestAnimationFrame(step);
+    }
+
+    return { draw: draw, spinTo: spinTo, angleFor: angleFor, current: function () { return current; } };
+  }
+})();
