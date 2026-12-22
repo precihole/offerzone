@@ -30,12 +30,14 @@
   var DEMO_CFG = {
     settings: { title: "Spin to win!", subtitle: "Enter your email for a chance to win a discount on your order.", buttonText: "SPIN", popupDelaySeconds: 1, showAgainAfterDays: 3 },
     segments: [
-      { label: "10% OFF", color: "#E63946", textColor: "#FFFFFF" },
-      { label: "Try again", color: "#1D3557", textColor: "#FFFFFF" },
-      { label: "5% OFF", color: "#F4A261", textColor: "#1D3557" },
-      { label: "Free Shipping", color: "#2A9D8F", textColor: "#FFFFFF" },
-      { label: "No luck", color: "#457B9D", textColor: "#FFFFFF" },
-      { label: "₹200 OFF", color: "#E9C46A", textColor: "#1D3557" }
+      { label: "FREE Merch", color: "#C1121F", textColor: "#FFFFFF" },
+      { label: "FREE Accessory", color: "#1D3557", textColor: "#FFFFFF" },
+      { label: "Try again", color: "#E9C46A", textColor: "#1D3557" },
+      { label: "5% OFF", color: "#2A9D8F", textColor: "#FFFFFF" },
+      { label: "Better luck", color: "#457B9D", textColor: "#FFFFFF" },
+      { label: "₹500 OFF", color: "#F4A261", textColor: "#1D3557" },
+      { label: "₹100 OFF", color: "#6A4C93", textColor: "#FFFFFF" },
+      { label: "₹1000 OFF", color: "#111111", textColor: "#FFD166" }
     ]
   };
   function getConfig() {
@@ -45,9 +47,9 @@
   function doSpin(email) {
     if (API === "DEMO") {
       var i = Math.floor(Math.random() * DEMO_CFG.segments.length);
-      var none = /try again|no luck/i.test(DEMO_CFG.segments[i].label);
+      var none = /try again|better luck/i.test(DEMO_CFG.segments[i].label);
       return new Promise(function (ok) {
-        setTimeout(function () { ok({ index: i, label: DEMO_CFG.segments[i].label, code: none ? null : "SPIN-DEMO1234", expires: "2026-12-31" }); }, 400);
+        setTimeout(function () { ok({ index: i, label: DEMO_CFG.segments[i].label, description: DEMO_CFG.segments[i].label, win: !none, code: none ? null : "SPIN-DEMO1234", expires: "2026-12-31", manual: /FREE/.test(DEMO_CFG.segments[i].label) }); }, 400);
       });
     }
     return fetch(API + "/spin", {
@@ -179,10 +181,16 @@
   }
 
   function showResult(side, res) {
-    if (res.code) {
+    var offer = esc(res.description || res.label);
+    var isWin = res.win !== undefined ? res.win : !!res.code;
+    if (isWin && res.code) {
+      var how = res.manual
+        ? "Write this code in the <b>order comments</b> at checkout and we will add your gift to the order:"
+        : "Use this code at checkout:";
       side.innerHTML =
-        "<h2>" + (res.alreadyPlayed ? "You already played!" : "🎉 You won " + esc(res.label) + "!") + "</h2>" +
-        "<p>Use this code at checkout:</p>" +
+        "<h2>" + (res.alreadyPlayed ? "You already played!" : "🎉 Congratulations!") + "</h2>" +
+        '<p style="font-size:17px;color:#1d1d1f;font-weight:600">' + offer + "</p>" +
+        "<p>" + how + "</p>" +
         '<div class="psw-code"><input readonly value="' + esc(res.code) + '"><button>Copy</button></div>' +
         (res.expires ? '<div class="psw-small">Valid until ' + esc(res.expires) + " · one order only</div>" : "") +
         '<button class="psw-btn" style="margin-top:16px">Continue shopping</button>';
@@ -196,7 +204,7 @@
     } else {
       side.innerHTML =
         "<h2>" + (res.alreadyPlayed ? "You already played" : "So close!") + "</h2>" +
-        "<p>No prize this time — thanks for playing. Keep an eye on your inbox for offers.</p>" +
+        "<p>" + offer + "</p>" +
         '<button class="psw-btn" style="margin-top:8px">Continue shopping</button>';
     }
     side.querySelector(".psw-btn:last-child").onclick = function () {
