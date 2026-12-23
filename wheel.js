@@ -122,6 +122,8 @@
   // Ecwid shows "The cart subtotal is too low for the entered coupon." when a coupon's
   // minimum order isn't reached. We swap that text for one that says how much to add.
   var LOW_RE = /subtotal is too low/i;
+  var NOTAPPLY_RE = /doesn.t apply to the items/i;
+  var ANY_RE = /subtotal is too low|doesn.t apply to the items/i;
   var watching = false;
   function watchCouponMinimum() {
     if (watching || !window.MutationObserver || !document.body) return;
@@ -141,7 +143,7 @@
   }
   function findLowText() {
     var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null), n;
-    while ((n = w.nextNode())) { if (LOW_RE.test(n.nodeValue)) return n; }
+    while ((n = w.nextNode())) { if (ANY_RE.test(n.nodeValue)) return n; }
     return null;
   }
   function findCouponCode(node) {
@@ -174,11 +176,10 @@
       } catch (e) { ok(null); }
     });
   }
-  function getCouponMin(code) {
+  function getCouponInfo(code) {
     if (!code || API === "DEMO") return Promise.resolve(null);
     return fetch(API + "/coupon?code=" + encodeURIComponent(code))
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { return d && d.minOrder ? d.minOrder : null; })
       .catch(function () { return null; });
   }
   function rupees(n) {
@@ -186,16 +187,40 @@
   }
   function rewriteLow(textNode) {
     var code = findCouponCode(textNode);
-    return Promise.all([getCouponMin(code), getCartSubtotal()]).then(function (v) {
-      var min = v[0], sub = v[1], msg;
-      if (min && sub != null && min > sub) {
-        msg = "Add " + rupees(Math.ceil(min - sub)) + " more to use your coupon " + code +
-              " (minimum order " + rupees(min) + ").";
-      } else {
-        msg = "Add more items to your cart to use this coupon.";
+    var notApply = NOTAPPLY_RE.test(textNode.nodeValue);
+    return Promise.all([getCouponInfo(code), getCartSubtotal()]).then(function (v) {
+      var info = v[0] || {}, sub = v[1], msg = null, giftBtn = false;
+      if (notApply && info.giftId) {
+        msg = "This code is for your FREE gift" + (info.giftName ? " (" + info.giftName + ")" : "") +
+              ". Add it to your cart first, then click Apply again.";
+        giftBtn = true;
+      } else if (!notApply) {
+        var min = info.minOrder;
+        msg = (min && sub != null && min > sub)
+          ? "Add " + rupees(Math.ceil(min - sub)) + " more to use your coupon " + code + " (minimum order " + rupees(min) + ")."
+          : "Add more items to your cart to use this coupon.";
       }
-      if (LOW_RE.test(textNode.nodeValue)) textNode.nodeValue = msg;  // change only Ecwid's text
+      if (!msg || !ANY_RE.test(textNode.nodeValue)) return;     // leave other messages alone
+      textNode.nodeValue = msg;                                 // change only Ecwid's text
+      if (giftBtn) addGiftButton(textNode.parentElement, info);
     });
+  }
+  function addGiftButton(near, info) {
+    if (!near || !near.parentElement || near.parentElement.querySelector(".psw-addgift")) return;
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "psw-addgift";
+    b.textContent = "🎁 Add my free gift to cart";
+    b.style.cssText = "margin:6px 0 2px;padding:8px 14px;border:0;border-radius:8px;background:#B3121F;color:#fff;font-weight:700;cursor:pointer;font-size:14px";
+    b.onclick = function () {
+      b.disabled = true; b.textContent = "Adding…";
+      try {
+        Ecwid.Cart.addProduct({ id: Number(info.giftId), quantity: 1, callback: function (ok) {
+          b.textContent = ok ? "Added ✓ Now click Apply again" : "Sorry, the gift is out of stock";
+        } });
+      } catch (e) { b.disabled = false; b.textContent = "🎁 Add my free gift to cart"; }
+    };
+    near.parentElement.insertBefore(b, near.nextSibling);
   }
 
   // ---------- popup UI ----------
