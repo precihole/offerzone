@@ -27,6 +27,10 @@
     }
   };
 
+  // Products that should NOT appear anywhere in the store (lists, search, related products,
+  // product page) but can still be added to the cart by the wheel. 884560430 = Free Goodies (SKU 2027)
+  var HIDE_PRODUCT_IDS = [884560430];
+
   if (window.__spinWheelLoaded) return;
   window.__spinWheelLoaded = true;
 
@@ -109,6 +113,8 @@
   (function waitForEcwid() {
     if (window.Ecwid && Ecwid.OnAPILoaded && Ecwid.OnPageLoaded) {
       Ecwid.OnPageLoaded.add(function (page) { pageType = String((page && page.type) || ""); });
+      Ecwid.OnPageLoaded.add(blockHiddenProductPage);
+      Ecwid.OnAPILoaded.add(hideProductsInStore);
       Ecwid.OnAPILoaded.add(start);
       Ecwid.OnAPILoaded.add(watchCouponMinimum);
     } else if (tries++ < 50) {
@@ -117,6 +123,38 @@
       start(); // Ecwid not found (e.g. a test page): start anyway
     }
   })();
+
+  // ---------- hide the gift product from the store ----------
+  function isHiddenId(id) { return HIDE_PRODUCT_IDS.indexOf(Number(id)) >= 0; }
+  function blockHiddenProductPage(page) {
+    if (!page || String(page.type) !== "PRODUCT" || !isHiddenId(page.productId)) return;
+    try { Ecwid.openPage("category", { id: 0 }); } catch (e) { try { history.back(); } catch (e2) {} }
+  }
+  var hiding = false;
+  function hideProductsInStore() {
+    if (hiding || !HIDE_PRODUCT_IDS.length || !document.body) return;
+    hiding = true;
+    // product cards in categories, search results and featured lists
+    var css = el("style");
+    css.textContent = HIDE_PRODUCT_IDS.map(function (id) { return ".grid-product--id-" + id; }).join(",") + "{display:none!important}";
+    document.head.appendChild(css);
+    // anything else that links to the product (related products, recently viewed, widgets),
+    // but never inside the cart / checkout, where the winner's gift must stay visible
+    var linkRe = new RegExp("(/p/|-p)(" + HIDE_PRODUCT_IDS.join("|") + ")(?![0-9])");
+    var scan = function () {
+      if (/^(CART|CHECKOUT|ORDER)/.test(pageType)) return;
+      var links = document.querySelectorAll('a[href*="' + HIDE_PRODUCT_IDS.join('"],a[href*="') + '"]');
+      for (var i = 0; i < links.length; i++) {
+        if (!linkRe.test(links[i].getAttribute("href") || "")) continue;
+        var card = links[i].closest('.grid-product, [class*="related-products__item"], [class*="recently-viewed"] li, .ec-related-products li');
+        if (card && !card.closest(".ec-cart, .ec-minicart, [class*='ec-cart']")) card.style.display = "none";
+      }
+    };
+    var t = null;
+    new MutationObserver(function () { if (!t) t = setTimeout(function () { t = null; scan(); }, 300); })
+      .observe(document.body, { childList: true, subtree: true });
+    scan();
+  }
 
   // ---------- "Add ₹X more to use your coupon" ----------
   // Ecwid shows "The cart subtotal is too low for the entered coupon." when a coupon's
