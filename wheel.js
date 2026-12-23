@@ -96,6 +96,7 @@
     if (started) return;
     started = true;
     getConfig().then(function (cfg) {
+      if (cfg && cfg.hideProducts) addHiddenIds(cfg.hideProducts);
       if (!cfg || !cfg.segments || !shouldShow(cfg.settings)) return;
       setTimeout(function () {
         if (pageType.indexOf("CHECKOUT") === 0) {           // don't interrupt checkout
@@ -130,19 +131,30 @@
     if (!page || String(page.type) !== "PRODUCT" || !isHiddenId(page.productId)) return;
     try { Ecwid.openPage("category", { id: 0 }); } catch (e) { try { history.back(); } catch (e2) {} }
   }
-  var hiding = false;
+  var hiding = false, hideCss = null, hideScan = null;
+  function addHiddenIds(ids) {
+    var changed = false;
+    (ids || []).forEach(function (id) { id = Number(id); if (id && HIDE_PRODUCT_IDS.indexOf(id) < 0) { HIDE_PRODUCT_IDS.push(id); changed = true; } });
+    if (changed && hiding) { updateHideCss(); if (hideScan) hideScan(); }
+  }
+  function updateHideCss() {
+    if (!hideCss) return;
+    hideCss.textContent = HIDE_PRODUCT_IDS.length
+      ? HIDE_PRODUCT_IDS.map(function (id) { return ".grid-product--id-" + id; }).join(",") + "{display:none!important}"
+      : "";
+  }
   function hideProductsInStore() {
-    if (hiding || !HIDE_PRODUCT_IDS.length || !document.body) return;
+    if (hiding || !document.body) return;
     hiding = true;
     // product cards in categories, search results and featured lists
-    var css = el("style");
-    css.textContent = HIDE_PRODUCT_IDS.map(function (id) { return ".grid-product--id-" + id; }).join(",") + "{display:none!important}";
-    document.head.appendChild(css);
+    hideCss = el("style");
+    document.head.appendChild(hideCss);
+    updateHideCss();
     // anything else that links to the product (related products, recently viewed, widgets),
     // but never inside the cart / checkout, where the winner's gift must stay visible
-    var linkRe = new RegExp("(/p/|-p)(" + HIDE_PRODUCT_IDS.join("|") + ")(?![0-9])");
-    var scan = function () {
-      if (/^(CART|CHECKOUT|ORDER)/.test(pageType)) return;
+    hideScan = function () {
+      if (!HIDE_PRODUCT_IDS.length || /^(CART|CHECKOUT|ORDER)/.test(pageType)) return;
+      var linkRe = new RegExp("(/p/|-p)(" + HIDE_PRODUCT_IDS.join("|") + ")(?![0-9])");
       var links = document.querySelectorAll('a[href*="' + HIDE_PRODUCT_IDS.join('"],a[href*="') + '"]');
       for (var i = 0; i < links.length; i++) {
         if (!linkRe.test(links[i].getAttribute("href") || "")) continue;
@@ -151,9 +163,9 @@
       }
     };
     var t = null;
-    new MutationObserver(function () { if (!t) t = setTimeout(function () { t = null; scan(); }, 300); })
+    new MutationObserver(function () { if (!t) t = setTimeout(function () { t = null; hideScan(); }, 300); })
       .observe(document.body, { childList: true, subtree: true });
-    scan();
+    hideScan();
   }
 
   // ---------- "Add ₹X more to use your coupon" ----------
@@ -263,7 +275,7 @@
 
   // ---------- popup UI ----------
   var CSS =
-    ".psw-overlay{position:fixed;inset:0;background:rgba(10,15,30,.6);z-index:2147483647;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:inherit;animation:psw-fade .25s ease}" +
+    ".psw-overlay{position:fixed;inset:0;background:rgba(10,15,30,.6);z-index:2147483647;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;caret-color:transparent;font-family:inherit;animation:psw-fade .25s ease}" +
     "@keyframes psw-fade{from{opacity:0}to{opacity:1}}" +
     ".psw-card{position:relative;margin:auto;background:#fff;border-radius:16px;max-width:760px;width:100%;display:flex;gap:24px;align-items:center;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.35);box-sizing:border-box}" +
     ".psw-wheelbox{position:relative;flex:0 0 auto;width:320px;height:320px}" +
@@ -272,13 +284,13 @@
     ".psw-side{flex:1 1 auto;min-width:0;color:#1d1d1f}" +
     ".psw-side h2{margin:0 0 8px;font-size:28px;line-height:1.15}" +
     ".psw-side p{margin:0 0 16px;font-size:15px;line-height:1.45;color:#444}" +
-    ".psw-input{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #ccc;border-radius:10px;font-size:16px;margin-bottom:10px}" +
+    ".psw-input{caret-color:auto;width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #ccc;border-radius:10px;font-size:16px;margin-bottom:10px}" +
     ".psw-btn{width:100%;padding:13px 16px;border:0;border-radius:10px;background:#E63946;color:#fff;font-size:17px;font-weight:700;letter-spacing:.5px;cursor:pointer}" +
     ".psw-btn[disabled]{opacity:.6;cursor:default}" +
     ".psw-err{color:#c0392b;font-size:14px;min-height:18px;margin-top:8px}" +
     ".psw-close{position:absolute;top:10px;right:14px;background:none;border:0;font-size:26px;line-height:1;color:#888;cursor:pointer}" +
     ".psw-code{display:flex;gap:8px;margin:12px 0 6px}" +
-    ".psw-code input{flex:1;font-size:20px;font-weight:700;letter-spacing:1px;text-align:center;padding:10px;border:2px dashed #E63946;border-radius:10px;background:#fff7f7;color:#1d1d1f;min-width:0}" +
+    ".psw-code input{cursor:default;outline:none;flex:1;font-size:20px;font-weight:700;letter-spacing:1px;text-align:center;padding:10px;border:2px dashed #E63946;border-radius:10px;background:#fff7f7;color:#1d1d1f;min-width:0}" +
     ".psw-code button{padding:0 16px;border:0;border-radius:10px;background:#1D3557;color:#fff;font-weight:600;cursor:pointer}" +
     ".psw-small{font-size:13px;color:#666}" +
     ".psw-note{font-size:12px;color:#888;margin-top:10px}" +
@@ -487,6 +499,7 @@
   }
 
   function showResult(side, res) {
+    try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
     var offer = esc(res.description || res.label);
     var isWin = res.win !== undefined ? res.win : !!res.code;
     var isGift = res.isGift || /FREE/i.test(res.label || "");
@@ -509,7 +522,8 @@
     } else if (isWin && res.code && isGift) {
       var how, giftBtn = "";
       if (gift && !res.manual) {
-        how = "Add it to your cart and apply this code at checkout. It will be <b>FREE</b>:";
+        how = "Add it to your cart and apply this code at checkout. It will be <b>FREE</b>" +
+              (res.minOrder > 0 ? " on orders of <b>" + rupees(res.minOrder) + "</b> and above" : "") + ":";
         giftBtn = '<button class="psw-btn psw-btn-gift" data-psw-gift>Add my free gift to cart 🎁</button>';
       } else {
         how = "Write this code in the <b>order comments</b> at checkout and we will add your gift to the order:";
