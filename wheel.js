@@ -215,8 +215,22 @@
     // ---- Christmas theme ----
     ".psw-xmas{background:radial-gradient(ellipse at 50% 0%,rgba(28,52,104,.94),rgba(6,12,30,.96) 70%)}" +
     ".psw-moon{position:absolute;top:5%;right:7%;width:70px;height:70px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#FFFBE6,#F3D9A4);box-shadow:0 0 50px 14px rgba(255,236,180,.35);z-index:0}" +
-    ".psw-sleigh{position:absolute;bottom:4%;left:0;width:280px;z-index:0;filter:drop-shadow(0 0 6px rgba(255,214,120,.8));animation:psw-fly 13s linear infinite}" +
-    "@keyframes psw-fly{0%{transform:translate(-320px,40px) rotate(-4deg)}50%{transform:translate(45vw,-6px) rotate(2deg)}100%{transform:translate(110vw,30px) rotate(-3deg)}}" +
+    ".psw-sleigh{position:absolute;bottom:3%;left:0;width:380px;z-index:0;filter:drop-shadow(0 0 10px rgba(255,236,190,.35));animation:psw-fly 14s linear infinite}" +
+    ".psw-sleigh svg{width:100%;display:block;overflow:visible;position:relative;z-index:1;animation:psw-glide 1.6s ease-in-out infinite}" +
+    "@keyframes psw-fly{0%{transform:translate(-420px,30px) rotate(-3deg)}25%{transform:translate(22vw,-30px) rotate(2deg)}50%{transform:translate(48vw,-8px) rotate(-1deg)}75%{transform:translate(74vw,-36px) rotate(2deg)}100%{transform:translate(110vw,10px) rotate(-2deg)}}" +
+    "@keyframes psw-glide{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-6px) rotate(1.5deg)}}" +
+    ".psw-deer{transform-box:fill-box;transform-origin:50% 50%;animation:psw-gallop .44s ease-in-out infinite alternate}" +
+    "@keyframes psw-gallop{from{transform:translateY(2px) rotate(-3deg)}to{transform:translateY(-6px) rotate(4deg)}}" +
+    ".psw-legF,.psw-legB{transform-box:fill-box;transform-origin:50% 0;animation:psw-run .44s ease-in-out infinite alternate}" +
+    ".psw-legB{animation-name:psw-runB}" +
+    "@keyframes psw-run{from{transform:rotate(-38deg)}to{transform:rotate(28deg)}}" +
+    "@keyframes psw-runB{from{transform:rotate(30deg)}to{transform:rotate(-34deg)}}" +
+    ".psw-nose{filter:drop-shadow(0 0 4px #FF2D2D) drop-shadow(0 0 8px #FF6B6B);animation:psw-glow 1s ease-in-out infinite alternate}" +
+    "@keyframes psw-glow{from{opacity:.75}to{opacity:1}}" +
+    ".psw-sarm{transform-box:fill-box;transform-origin:0% 50%;animation:psw-swave .7s ease-in-out infinite alternate}" +
+    "@keyframes psw-swave{from{transform:rotate(-14deg)}to{transform:rotate(10deg)}}" +
+    ".psw-dust{position:absolute;left:3%;color:#FFE9A8;text-shadow:0 0 6px #FFD36B;animation:psw-dust 1.3s linear infinite;z-index:0}" +
+    "@keyframes psw-dust{0%{opacity:0;transform:translate(0,0) scale(1)}15%{opacity:1}100%{opacity:0;transform:translate(-150px,18px) scale(.3) rotate(180deg)}}" +
     ".psw-xmas .psw-card{max-width:840px;background:#FFFCF7;overflow:hidden;padding:104px 28px 40px 96px;z-index:1}" +
     ".psw-band{position:absolute;left:0;right:0;top:0;height:52px;background:#2B2B2B;display:flex;align-items:center;justify-content:center;gap:10px;color:#F3D9A4;font-size:13px;letter-spacing:2px;text-transform:uppercase;z-index:3}" +
     ".psw-band img{height:26px;display:block}" +
@@ -263,7 +277,7 @@
     "@keyframes psw-drop{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(620px) rotate(600deg);opacity:.2}}" +
     ".psw-deco{position:absolute;font-size:28px;line-height:1;z-index:4;pointer-events:none}" +
     "@media (prefers-reduced-motion:reduce){.psw-flake,.psw-sleigh{display:none}.psw-bulb,.psw-orn,.psw-santa,.psw-xmas .psw-btn{animation:none!important}}" +
-    "@media (max-width:640px){.psw-deco{display:none}.psw-xmas .psw-card{padding:92px 16px 34px}.psw-band span{display:none}.psw-santa{left:-50px;bottom:-6px;width:80px;height:100px}.psw-bubble{left:-40px;bottom:96px;font-size:12px}.psw-xmas .psw-wheelbox{margin-bottom:8px}.psw-sleigh{width:190px}.psw-moon{width:44px;height:44px}.psw-card{flex-direction:column;padding:20px 16px;gap:12px}.psw-wheelbox,.psw-wheelbox canvas{width:260px;height:260px}.psw-side{width:100%;text-align:center}.psw-side h2{font-size:22px}}";
+    "@media (max-width:640px){.psw-deco{display:none}.psw-xmas .psw-card{padding:92px 16px 34px}.psw-band span{display:none}.psw-santa{left:-50px;bottom:-6px;width:80px;height:100px}.psw-bubble{left:-40px;bottom:96px;font-size:12px}.psw-xmas .psw-wheelbox{margin-bottom:8px}.psw-sleigh{width:250px}.psw-moon{width:44px;height:44px}.psw-card{flex-direction:column;padding:20px 16px;gap:12px}.psw-wheelbox,.psw-wheelbox canvas{width:260px;height:260px}.psw-side{width:100%;text-align:center}.psw-side h2{font-size:22px}}";
 
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -420,23 +434,74 @@
     '<rect x="108" y="81" width="6" height="14" rx="2" fill="#fff"/><circle cx="121" cy="88" r="7" fill="#1B1B1B"/></g>' +
     '</svg>';
 
-  function deer(dx, nose) {
-    return '<g transform="translate(' + dx + ',0)">' +
-      '<ellipse cx="0" cy="40" rx="14" ry="6.5"/>' +
-      '<path d="M10 37 L16 25 L23 25 L24 29 L18 31 L15 40Z"/>' +
-      '<path d="M17 25 L13 16 M17 23 L21 15 M14 19 L10 17 M20 18 L24 16" stroke="#FFD98A" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
-      '<path d="M-9 44 L-15 54 M-5 45 L-3 56 M6 45 L11 55 M10 43 L17 51" stroke="#FFD98A" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
-      (nose ? '<circle cx="24.5" cy="28" r="2.6" fill="#FF4D4D"/>' : '') + '</g>';
+  // Reindeer facing right. Outer <g> places it, inner <g> gallops (CSS), legs swing (CSS).
+  function deer(x, y, delay, lead) {
+    var fur = "#9C5B2E", dark = "#6E3D1C", belly = "#EBCFA6";
+    return '<g transform="translate(' + x + ',' + y + ')"><g class="psw-deer" style="animation-delay:' + delay + 's">' +
+      // back legs (hip at -14,4)
+      '<g class="psw-legB" style="animation-delay:' + delay + 's">' +
+        '<path d="M-16 4 L-19 26" stroke="' + dark + '" stroke-width="4.5" stroke-linecap="round"/>' +
+        '<path d="M-10 4 L-8 26" stroke="' + fur + '" stroke-width="4.5" stroke-linecap="round"/>' +
+        '<rect x="-22" y="25" width="6" height="4" rx="1.5" fill="#2B1A0E"/><rect x="-11" y="25" width="6" height="4" rx="1.5" fill="#2B1A0E"/>' +
+      '</g>' +
+      // front legs (shoulder at 12,4)
+      '<g class="psw-legF" style="animation-delay:' + (delay - 0.22) + 's">' +
+        '<path d="M10 4 L8 26" stroke="' + dark + '" stroke-width="4.5" stroke-linecap="round"/>' +
+        '<path d="M15 4 L19 26" stroke="' + fur + '" stroke-width="4.5" stroke-linecap="round"/>' +
+        '<rect x="5" y="25" width="6" height="4" rx="1.5" fill="#2B1A0E"/><rect x="16" y="25" width="6" height="4" rx="1.5" fill="#2B1A0E"/>' +
+      '</g>' +
+      '<path d="M-22 -6 q-6 -3 -4 4 q3 2 6 0z" fill="#fff"/>' +                               // tail
+      '<ellipse cx="0" cy="0" rx="22" ry="11" fill="' + fur + '"/>' +                            // body
+      '<ellipse cx="2" cy="6" rx="15" ry="4.5" fill="' + belly + '"/>' +                         // belly
+      '<path d="M9 -6 L19 -25 L28 -21 L20 3Z" fill="' + fur + '"/>' +                           // neck
+      '<path d="M15 -14 L25 -11" stroke="' + belly + '" stroke-width="5" stroke-linecap="round"/>' +
+      // harness: red strap + gold bell, collar
+      '<rect x="-5" y="-11" width="6" height="22" rx="2" fill="#B3121F"/>' +
+      '<circle cx="-2" cy="13" r="3" fill="#F2C230" stroke="#B8860B" stroke-width=".8"/>' +
+      '<path d="M13 -10 L24 -6" stroke="#B3121F" stroke-width="4" stroke-linecap="round"/>' +
+      '<circle cx="18" cy="-5" r="2.6" fill="#F2C230" stroke="#B8860B" stroke-width=".8"/>' +
+      // antlers
+      '<path d="M25 -30 L21 -44 M22 -39 L15 -43 M23 -35 L17 -35 M29 -30 L32 -45 M31 -40 L38 -44 M30 -35 L36 -34" stroke="#5A3A1E" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
+      // head
+      '<ellipse cx="22" cy="-28" rx="4.5" ry="2.2" fill="' + dark + '" transform="rotate(-35 22 -28)"/>' +   // ear
+      '<ellipse cx="30" cy="-25" rx="9.5" ry="7" fill="' + fur + '" transform="rotate(12 30 -25)"/>' +
+      '<ellipse cx="38" cy="-21" rx="5.5" ry="4.2" fill="#C9894F"/>' +
+      '<circle cx="30" cy="-28" r="1.7" fill="#1B1B1B"/><circle cx="30.6" cy="-28.6" r=".5" fill="#fff"/>' +
+      (lead
+        ? '<circle cx="43" cy="-21.5" r="3.4" fill="#FF2D2D" class="psw-nose"/>'
+        : '<circle cx="43" cy="-21.5" r="2.4" fill="#2B1A0E"/>') +
+      '</g></g>';
   }
   var SLEIGH_SVG =
-    '<svg viewBox="0 0 280 70" aria-hidden="true"><g fill="#FFD98A">' +
-    '<path d="M102 40 Q160 30 252 34" stroke="#FFD98A" stroke-width="1.2" fill="none"/>' +
-    deer(160) + deer(198) + deer(236, true) +
-    '<circle cx="44" cy="26" r="11"/>' +                                       // gift sack
-    '<circle cx="66" cy="18" r="6"/><path d="M60 16 L70 6 L74 15Z"/><rect x="59" y="22" width="15" height="14" rx="4"/>' + // santa
-    '<path d="M24 28 Q24 50 42 52 L90 52 Q100 52 102 42 L94 42 Q92 47 86 47 L44 47 Q34 45 34 28Z"/>' +
-    '<path d="M18 59 L98 59 Q108 59 108 51" stroke="#FFD98A" stroke-width="3" fill="none" stroke-linecap="round"/>' +
-    '<path d="M38 52 L36 59 M84 52 L86 59" stroke="#FFD98A" stroke-width="2.5"/>' +
+    '<svg viewBox="0 0 410 112" aria-hidden="true">' +
+    // traces from the sleigh to the reindeer (behind them)
+    '<path d="M150 62 C 200 66, 270 62, 352 50" stroke="#D4A017" stroke-width="1.8" fill="none"/>' +
+    '<path d="M118 40 C 170 30, 250 36, 352 44" stroke="#C9A227" stroke-width="1.2" fill="none" stroke-dasharray="1 0"/>' +
+    deer(192, 66, 0, false) + deer(262, 62, -0.15, false) + deer(334, 58, -0.3, true) +
+    '<g class="psw-ride">' +
+      // gift sack with presents
+      '<ellipse cx="42" cy="50" rx="23" ry="20" fill="#8B5A2B"/>' +
+      '<path d="M30 34 q12 -8 24 0" stroke="#6B4220" stroke-width="3" fill="none"/>' +
+      '<rect x="24" y="22" width="15" height="15" rx="2" fill="#2F6FD1"/><path d="M31.5 22 V37 M24 29.5 H39" stroke="#F2C230" stroke-width="2.5"/>' +
+      '<rect x="42" y="18" width="13" height="17" rx="2" fill="#146B3A"/><path d="M48.5 18 V35 M42 26 H55" stroke="#F2C230" stroke-width="2.5"/>' +
+      // Santa
+      '<circle cx="88" cy="56" r="19" fill="#C8102E"/>' +
+      '<circle cx="90" cy="36" r="10" fill="#F6C9A8"/>' +
+      '<path d="M81 38 Q82 56 91 57 Q100 56 100 38 Q96 44 90.5 44 Q85 44 81 38Z" fill="#fff"/>' +
+      '<circle cx="93.5" cy="34" r="1.4" fill="#222"/><circle cx="97" cy="38" r="1.8" fill="#E98A6E"/>' +
+      '<path d="M80 31 Q84 18 96 20 Q103 22 101 30 Z" fill="#C8102E"/>' +
+      '<path d="M82 22 Q72 20 70 30" stroke="#C8102E" stroke-width="6" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="70" cy="31" r="4" fill="#fff"/>' +
+      '<rect x="78" y="28" width="25" height="5.5" rx="2.7" fill="#fff"/>' +
+      '<g class="psw-sarm"><path d="M98 50 L117 40" stroke="#C8102E" stroke-width="7" stroke-linecap="round"/><circle cx="119" cy="39" r="4.2" fill="#1B1B1B"/></g>' +
+      // sleigh body
+      '<path d="M12 56 L128 56 Q146 56 150 42 Q160 38 160 50 Q156 86 122 88 L36 88 Q10 86 12 56Z" fill="#B3121F"/>' +
+      '<path d="M12 56 L128 56 Q146 56 150 42" stroke="#F2C230" stroke-width="4" fill="none" stroke-linecap="round"/>' +
+      '<path d="M30 74 q10 -12 20 0 q10 12 20 0 q10 -12 20 0 q10 12 20 0" stroke="#F2C230" stroke-width="2.4" fill="none"/>' +
+      '<circle cx="156" cy="44" r="3.5" fill="#F2C230"/>' +
+      // runners
+      '<path d="M42 88 V100 M114 88 V100" stroke="#C9A227" stroke-width="4"/>' +
+      '<path d="M8 101 L132 101 Q156 101 160 86 Q162 76 152 76" stroke="#F2C230" stroke-width="4.5" fill="none" stroke-linecap="round"/>' +
     '</g></svg>';
 
   function decorateChristmas(overlay, card, wheelBox) {
@@ -444,7 +509,16 @@
     var t = THEMES[THEME] || {};
     // night sky: moon, flying sleigh, snow
     overlay.insertBefore(el("div", "psw-moon"), overlay.firstChild);
-    overlay.insertBefore(el("div", "psw-sleigh", SLEIGH_SVG), overlay.firstChild);
+    var sleigh = el("div", "psw-sleigh", SLEIGH_SVG);
+    for (var d = 0; d < 14; d++) {
+      var sp = el("span", "psw-dust", d % 3 ? "✦" : "✧");
+      sp.style.top = (58 + Math.random() * 22) + "%";
+      sp.style.fontSize = (8 + Math.random() * 9) + "px";
+      sp.style.animationDelay = (-Math.random() * 1.4) + "s";
+      sp.style.animationDuration = (1.1 + Math.random() * 0.6) + "s";
+      sleigh.appendChild(sp);
+    }
+    overlay.insertBefore(sleigh, overlay.firstChild);
     var snow = el("div", "psw-snow");
     for (var i = 0; i < 50; i++) {
       var f = el("span", "psw-flake", Math.random() < 0.55 ? "❄" : "•");
