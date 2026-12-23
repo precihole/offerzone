@@ -103,12 +103,93 @@
     if (window.Ecwid && Ecwid.OnAPILoaded && Ecwid.OnPageLoaded) {
       Ecwid.OnPageLoaded.add(function (page) { pageType = String((page && page.type) || ""); });
       Ecwid.OnAPILoaded.add(start);
+      Ecwid.OnAPILoaded.add(watchCouponMinimum);
     } else if (tries++ < 50) {
       setTimeout(waitForEcwid, 200);
     } else {
       start(); // Ecwid not found (e.g. a test page): start anyway
     }
   })();
+
+  // ---------- "Add ₹X more to use your coupon" ----------
+  // Ecwid shows "The cart subtotal is too low for the entered coupon." when a coupon's
+  // minimum order isn't reached. We swap that text for one that says how much to add.
+  var LOW_RE = /subtotal is too low/i;
+  var watching = false;
+  function watchCouponMinimum() {
+    if (watching || !window.MutationObserver || !document.body) return;
+    watching = true;
+    var timer = null, busy = false;
+    var check = function () {
+      timer = null;
+      if (busy) return;
+      var node = findLowText();
+      if (!node) return;
+      busy = true;
+      rewriteLow(node).then(function () { busy = false; }, function () { busy = false; });
+    };
+    new MutationObserver(function () {
+      if (!timer) timer = setTimeout(check, 250);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+  function findLowText() {
+    var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null), n;
+    while ((n = w.nextNode())) { if (LOW_RE.test(n.nodeValue)) return n; }
+    return null;
+  }
+  function findCouponCode(node) {
+    var el = node.parentElement;
+    for (var i = 0; i < 8 && el; i++) {
+      var inputs = el.querySelectorAll("input");
+      for (var j = 0; j < inputs.length; j++) {
+        var v = (inputs[j].value || "").trim();
+        if (/^[A-Za-z0-9-]{4,40}$/.test(v)) return v.toUpperCase();
+      }
+      el = el.parentElement;
+    }
+    var st = getState();
+    return (st && st.code) || "";
+  }
+  function getCartSubtotal() {
+    return new Promise(function (ok) {
+      try {
+        Ecwid.Cart.get(function (cart) {
+          var sub = cart && cart.subtotal;
+          if (typeof sub !== "number") {
+            sub = 0;
+            ((cart && cart.items) || []).forEach(function (it) {
+              var pr = it.product || {};
+              sub += (pr.selectedPrice || pr.price || 0) * (it.quantity || 0);
+            });
+          }
+          ok(sub);
+        });
+      } catch (e) { ok(null); }
+    });
+  }
+  function getCouponMin(code) {
+    if (!code || API === "DEMO") return Promise.resolve(null);
+    return fetch(API + "/coupon?code=" + encodeURIComponent(code))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { return d && d.minOrder ? d.minOrder : null; })
+      .catch(function () { return null; });
+  }
+  function rupees(n) {
+    try { return "₹" + Number(n).toLocaleString("en-IN", { maximumFractionDigits: 0 }); } catch (e) { return "₹" + Math.round(n); }
+  }
+  function rewriteLow(textNode) {
+    var code = findCouponCode(textNode);
+    return Promise.all([getCouponMin(code), getCartSubtotal()]).then(function (v) {
+      var min = v[0], sub = v[1], msg;
+      if (min && sub != null && min > sub) {
+        msg = "Add " + rupees(Math.ceil(min - sub)) + " more to use your coupon " + code +
+              " (minimum order " + rupees(min) + ").";
+      } else {
+        msg = "Add more items to your cart to use this coupon.";
+      }
+      if (LOW_RE.test(textNode.nodeValue)) textNode.nodeValue = msg;  // change only Ecwid's text
+    });
+  }
 
   // ---------- popup UI ----------
   var CSS =
@@ -258,7 +339,7 @@
         idle = false;
         var show = function () {
           spinning = false;
-          setState({ played: true });
+          setState({ played: true, code: res.code || null });
           showResult(side, res);
           if (fx && !res.alreadyPlayed) fx.afterSpin(res);
         };
