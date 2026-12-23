@@ -193,7 +193,7 @@
 
   // ---------- popup UI ----------
   var CSS =
-    ".psw-overlay{position:fixed;inset:0;background:rgba(10,15,30,.6);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;font-family:inherit;animation:psw-fade .25s ease}" +
+    ".psw-overlay{position:fixed;inset:0;background:rgba(10,15,30,.6);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;font-family:inherit;animation:psw-fade .25s ease}" +
     "@keyframes psw-fade{from{opacity:0}to{opacity:1}}" +
     ".psw-card{position:relative;background:#fff;border-radius:16px;max-width:760px;width:100%;display:flex;gap:24px;align-items:center;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.35);box-sizing:border-box}" +
     ".psw-wheelbox{position:relative;flex:0 0 auto;width:320px;height:320px}" +
@@ -215,7 +215,7 @@
     // ---- Christmas theme ----
     ".psw-xmas{background:radial-gradient(ellipse at 50% 0%,rgba(28,52,104,.94),rgba(6,12,30,.96) 70%)}" +
     ".psw-moon{position:absolute;top:5%;right:7%;width:70px;height:70px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#FFFBE6,#F3D9A4);box-shadow:0 0 50px 14px rgba(255,236,180,.35);z-index:0}" +
-    ".psw-sleigh{position:absolute;top:8%;left:0;width:280px;z-index:0;filter:drop-shadow(0 0 6px rgba(255,214,120,.8));animation:psw-fly 13s linear infinite}" +
+    ".psw-sleigh{position:absolute;bottom:4%;left:0;width:280px;z-index:0;filter:drop-shadow(0 0 6px rgba(255,214,120,.8));animation:psw-fly 13s linear infinite}" +
     "@keyframes psw-fly{0%{transform:translate(-320px,40px) rotate(-4deg)}50%{transform:translate(45vw,-6px) rotate(2deg)}100%{transform:translate(110vw,30px) rotate(-3deg)}}" +
     ".psw-xmas .psw-card{max-width:840px;background:#FFFCF7;overflow:hidden;padding:104px 28px 40px 96px;z-index:1}" +
     ".psw-band{position:absolute;left:0;right:0;top:0;height:52px;background:#2B2B2B;display:flex;align-items:center;justify-content:center;gap:10px;color:#F3D9A4;font-size:13px;letter-spacing:2px;text-transform:uppercase;z-index:3}" +
