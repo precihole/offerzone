@@ -49,14 +49,16 @@
   var DEMO_CFG = {
     settings: { title: "Spin to win!", subtitle: "Enter your email for a chance to win a discount on your order.", buttonText: "SPIN", popupDelaySeconds: 1, showAgainAfterDays: 3 },
     segments: [
-      { label: "FREE Merch", color: "#C1121F", textColor: "#FFFFFF" },
+      { label: "FREE Goodies", color: "#C1121F", textColor: "#FFFFFF" },
+      { label: "Better luck", color: "#457B9D", textColor: "#FFFFFF" },
       { label: "FREE Accessory", color: "#1D3557", textColor: "#FFFFFF" },
-      { label: "Try again", color: "#E9C46A", textColor: "#1D3557" },
+      { label: "Better luck", color: "#E9C46A", textColor: "#FFFFFF" },
       { label: "5% OFF", color: "#2A9D8F", textColor: "#FFFFFF" },
       { label: "Better luck", color: "#457B9D", textColor: "#FFFFFF" },
-      { label: "₹500 OFF", color: "#F4A261", textColor: "#1D3557" },
+      { label: "₹500 OFF", color: "#F4A261", textColor: "#FFFFFF" },
       { label: "₹100 OFF", color: "#6A4C93", textColor: "#FFFFFF" },
-      { label: "₹1000 OFF", color: "#111111", textColor: "#FFD166" }
+      { label: "Better luck", color: "#457B9D", textColor: "#FFFFFF" },
+      { label: "₹1000 OFF", color: "#111111", textColor: "#FFFFFF" }
     ]
   };
   function getConfig() {
@@ -66,9 +68,14 @@
   function doSpin(email) {
     if (API === "DEMO") {
       var i = Math.floor(Math.random() * DEMO_CFG.segments.length);
-      var none = /try again|better luck/i.test(DEMO_CFG.segments[i].label);
+      var lab = DEMO_CFG.segments[i].label;
+      var none = /try again|better luck/i.test(lab);
+      var isGift = /FREE/.test(lab);
       return new Promise(function (ok) {
-        setTimeout(function () { ok({ index: i, label: DEMO_CFG.segments[i].label, description: DEMO_CFG.segments[i].label, win: !none, code: none ? null : "SPIN-DEMO1234", expires: "2026-12-31", manual: /FREE/.test(DEMO_CFG.segments[i].label) }); }, 400);
+        setTimeout(function () { ok({ index: i, label: lab, description: lab, win: !none, isGift: isGift,
+          surprise: lab === "FREE Goodies",
+          gift: isGift && lab !== "FREE Goodies" ? { id: 0, name: "Precihole merchandise (demo)", image: "" } : null,
+          code: none ? null : "SPIN-DEMO1234", expires: "2026-12-31", manual: false }); }, 400);
       });
     }
     return fetch(API + "/spin", {
@@ -193,9 +200,9 @@
 
   // ---------- popup UI ----------
   var CSS =
-    ".psw-overlay{position:fixed;inset:0;background:rgba(10,15,30,.6);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;font-family:inherit;animation:psw-fade .25s ease}" +
+    ".psw-overlay{position:fixed;inset:0;background:rgba(10,15,30,.6);z-index:2147483647;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:inherit;animation:psw-fade .25s ease}" +
     "@keyframes psw-fade{from{opacity:0}to{opacity:1}}" +
-    ".psw-card{position:relative;background:#fff;border-radius:16px;max-width:760px;width:100%;display:flex;gap:24px;align-items:center;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.35);box-sizing:border-box}" +
+    ".psw-card{position:relative;margin:auto;background:#fff;border-radius:16px;max-width:760px;width:100%;display:flex;gap:24px;align-items:center;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.35);box-sizing:border-box}" +
     ".psw-wheelbox{position:relative;flex:0 0 auto;width:320px;height:320px}" +
     ".psw-wheelbox canvas{width:320px;height:320px;display:block}" +
     ".psw-pointer{position:absolute;top:-6px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:16px solid transparent;border-right:16px solid transparent;border-top:30px solid #111;filter:drop-shadow(0 2px 2px rgba(0,0,0,.3));z-index:2}" +
@@ -276,8 +283,30 @@
     ".psw-piece{position:absolute;top:-34px;animation:psw-drop linear forwards}" +
     "@keyframes psw-drop{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(620px) rotate(600deg);opacity:.2}}" +
     ".psw-deco{position:absolute;font-size:28px;line-height:1;z-index:4;pointer-events:none}" +
+    // ---- gift box (FREE Goodies / gift prizes) ----
+    ".psw-giftbox{position:relative;width:150px;height:132px;margin:2px auto 6px}" +
+    ".psw-gb-rays{position:absolute;left:50%;top:44%;width:190px;height:190px;margin:-95px 0 0 -95px;border-radius:50%;background:repeating-conic-gradient(rgba(242,194,48,.55) 0 10deg,rgba(242,194,48,0) 10deg 24deg);opacity:0;animation:psw-rays 6s linear infinite,psw-in .4s ease 1.1s forwards;-webkit-mask:radial-gradient(circle,#000 30%,transparent 70%);mask:radial-gradient(circle,#000 30%,transparent 70%)}" +
+    "@keyframes psw-rays{to{transform:rotate(360deg)}}" +
+    "@keyframes psw-in{to{opacity:1}}" +
+    ".psw-gb-prize{position:absolute;left:50%;top:64px;width:78px;height:78px;margin-left:-39px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px #F2C230,0 6px 18px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;font-size:40px;overflow:hidden;opacity:0;transform:scale(.3);animation:psw-prize .7s cubic-bezier(.3,1.6,.5,1) 1.05s forwards;z-index:1}" +
+    ".psw-gb-prize img{width:100%;height:100%;object-fit:cover}" +
+    "@keyframes psw-prize{to{opacity:1;top:0;transform:scale(1)}}" +
+    ".psw-gb-box{position:absolute;left:50%;bottom:0;width:96px;height:62px;margin-left:-48px;background:linear-gradient(180deg,#D0152A,#9E0F1E);border-radius:4px;z-index:2;animation:psw-shake .9s ease-in-out}" +
+    ".psw-gb-box:before{content:'';position:absolute;left:50%;top:0;bottom:0;width:16px;margin-left:-8px;background:linear-gradient(90deg,#E8B520,#F7D35A,#E8B520)}" +
+    ".psw-gb-lid{position:absolute;left:50%;bottom:58px;width:108px;height:22px;margin-left:-54px;background:linear-gradient(180deg,#E01B32,#B3121F);border-radius:4px;z-index:3;transform-origin:15% 100%;animation:psw-shake .9s ease-in-out,psw-lid .55s cubic-bezier(.3,1.5,.5,1) .9s forwards}" +
+    ".psw-gb-lid:before{content:'';position:absolute;left:50%;top:0;bottom:0;width:16px;margin-left:-8px;background:linear-gradient(90deg,#E8B520,#F7D35A,#E8B520)}" +
+    ".psw-gb-bow{position:absolute;left:50%;top:-20px;width:44px;height:22px;margin-left:-22px}" +
+    ".psw-gb-bow:before,.psw-gb-bow:after{content:'';position:absolute;top:2px;width:20px;height:16px;border:5px solid #F2C230;border-radius:50% 50% 10% 50%;box-sizing:border-box}" +
+    ".psw-gb-bow:before{left:0;transform:rotate(-20deg)}.psw-gb-bow:after{right:0;transform:scaleX(-1) rotate(-20deg)}" +
+    "@keyframes psw-shake{0%,100%{transform:rotate(0)}15%{transform:rotate(-6deg)}30%{transform:rotate(6deg)}45%{transform:rotate(-5deg)}60%{transform:rotate(5deg)}75%{transform:rotate(-3deg)}}" +
+    "@keyframes psw-lid{to{transform:translate(-30px,-46px) rotate(-28deg)}}" +
+    ".psw-gb-spark{position:absolute;color:#F2C230;font-size:16px;opacity:0;animation:psw-spark 1.4s ease-out 1.1s infinite;z-index:4}" +
+    "@keyframes psw-spark{0%{opacity:0;transform:scale(.2)}30%{opacity:1;transform:scale(1.1)}100%{opacity:0;transform:scale(.4) translateY(-14px)}}" +
+    ".psw-gift-name{font-weight:700;color:#1d1d1f;font-size:18px;margin:2px 0 6px}" +
+    ".psw-btn-gift{background:linear-gradient(180deg,#E01B32,#B3121F)!important;animation:none!important;margin-top:10px}" +
+    "@media (prefers-reduced-motion:reduce){.psw-gb-box,.psw-gb-lid,.psw-gb-rays,.psw-gb-spark{animation:none!important}.psw-gb-prize{animation:none!important;opacity:1;top:0;transform:none}.psw-gb-lid{transform:translate(-30px,-46px) rotate(-28deg)}}" +
     "@media (prefers-reduced-motion:reduce){.psw-flake,.psw-sleigh{display:none}.psw-bulb,.psw-orn,.psw-santa,.psw-xmas .psw-btn{animation:none!important}}" +
-    "@media (max-width:640px){.psw-deco{display:none}.psw-xmas .psw-card{padding:92px 16px 34px}.psw-band span{display:none}.psw-santa{left:-50px;bottom:-6px;width:80px;height:100px}.psw-bubble{left:-40px;bottom:96px;font-size:12px}.psw-xmas .psw-wheelbox{margin-bottom:8px}.psw-sleigh{width:250px}.psw-moon{width:44px;height:44px}.psw-card{flex-direction:column;padding:20px 16px;gap:12px}.psw-wheelbox,.psw-wheelbox canvas{width:260px;height:260px}.psw-side{width:100%;text-align:center}.psw-side h2{font-size:22px}}";
+    "@media (max-width:640px){.psw-deco{display:none}.psw-giftbox{transform:scale(.85);margin:-8px auto -6px}.psw-xmas .psw-card{padding:92px 16px 34px}.psw-band span{display:none}.psw-santa{left:-50px;bottom:-6px;width:80px;height:100px}.psw-bubble{left:-40px;bottom:96px;font-size:12px}.psw-xmas .psw-wheelbox{margin-bottom:8px}.psw-sleigh{width:250px}.psw-moon{width:44px;height:44px}.psw-card{flex-direction:column;padding:20px 16px;gap:12px}.psw-wheelbox,.psw-wheelbox canvas{width:260px;height:260px}.psw-side{width:100%;text-align:center}.psw-side h2{font-size:22px}}";
 
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -367,33 +396,98 @@
     };
   }
 
+  function giftBoxHTML(gift) {
+    var prize = gift && gift.image
+      ? '<img alt="" src="' + esc(gift.image) + '">'
+      : (gift && gift.mystery ? '<span style="font-size:46px;font-weight:900;color:#B3121F;font-family:Georgia,serif">?</span>' : "🌟");
+    return '<div class="psw-giftbox">' +
+      '<div class="psw-gb-rays"></div>' +
+      '<div class="psw-gb-prize">' + prize + '</div>' +
+      '<div class="psw-gb-box"></div>' +
+      '<div class="psw-gb-lid"><div class="psw-gb-bow"></div></div>' +
+      '<span class="psw-gb-spark" style="left:6px;top:30px">✦</span>' +
+      '<span class="psw-gb-spark" style="right:4px;top:18px;animation-delay:1.4s">✦</span>' +
+      '<span class="psw-gb-spark" style="right:20px;top:70px;animation-delay:1.7s">✧</span>' +
+      '<span class="psw-gb-spark" style="left:22px;top:84px;animation-delay:1.25s">✧</span>' +
+      '</div>';
+  }
+
+  function copyButton(side, code) {
+    var codeInput = side.querySelector(".psw-code input");
+    var copyBtn = side.querySelector(".psw-code button");
+    if (!copyBtn) return;
+    copyBtn.onclick = function () {
+      var done = function () { copyBtn.textContent = "Copied!"; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, function () { codeInput.select(); document.execCommand("copy"); done(); });
+      else { codeInput.select(); document.execCommand("copy"); done(); }
+    };
+  }
+
   function showResult(side, res) {
     var offer = esc(res.description || res.label);
     var isWin = res.win !== undefined ? res.win : !!res.code;
-    if (isWin && res.code) {
-      var how = res.manual
+    var isGift = res.isGift || /FREE/i.test(res.label || "");
+    var gift = res.gift || null;
+    var codeBox = res.code
+      ? '<div class="psw-code"><input readonly value="' + esc(res.code) + '"><button>Copy</button></div>' +
+        (res.expires ? '<div class="psw-small">Valid until ' + esc(res.expires) + " · one order only</div>" : "")
+      : "";
+    var heading = res.alreadyPlayed ? "You already played!" : "🎉 Congratulations!";
+
+    if (isWin && res.code && isGift && res.surprise) {
+      side.innerHTML =
+        giftBoxHTML({ mystery: true }) +
+        '<h2 style="justify-content:center;text-align:center">' + heading + "</h2>" +
+        '<div class="psw-gift-name" style="text-align:center">You\'ve won FREE Precihole goodies! 🎁</div>' +
+        '<p style="margin-bottom:4px;text-align:center">Apply this code at checkout and we\'ll pack a <b>surprise gift</b> with your order:</p>' +
+        codeBox +
+        '<button class="psw-btn" style="margin-top:12px">Continue shopping</button>';
+      copyButton(side, res.code);
+    } else if (isWin && res.code && isGift) {
+      var how, giftBtn = "";
+      if (gift && !res.manual) {
+        how = "Add it to your cart and apply this code at checkout. It will be <b>FREE</b>:";
+        giftBtn = '<button class="psw-btn psw-btn-gift" data-psw-gift>Add my free gift to cart 🎁</button>';
+      } else {
+        how = "Write this code in the <b>order comments</b> at checkout and we will add your gift to the order:";
+      }
+      side.innerHTML =
+        giftBoxHTML(gift) +
+        '<h2 style="justify-content:center;text-align:center">' + heading + "</h2>" +
+        (gift && gift.name ? '<div class="psw-gift-name" style="text-align:center">Your FREE gift: ' + esc(gift.name) + "</div>"
+                           : '<p style="font-size:17px;color:#1d1d1f;font-weight:600;text-align:center;margin-bottom:6px">' + offer + "</p>") +
+        '<p style="margin-bottom:4px">' + how + "</p>" +
+        codeBox + giftBtn +
+        '<button class="psw-btn" style="margin-top:10px">Continue shopping</button>';
+      copyButton(side, res.code);
+      var gb = side.querySelector("[data-psw-gift]");
+      if (gb) gb.onclick = function () {
+        gb.disabled = true; gb.textContent = "Adding…";
+        try {
+          Ecwid.Cart.addProduct({ id: Number(gift.id), quantity: 1, callback: function (ok) {
+            gb.textContent = ok ? "Added to cart ✓" : "Sorry, this gift is out of stock";
+          } });
+        } catch (e) { gb.disabled = false; gb.textContent = "Add my free gift to cart 🎁"; }
+      };
+    } else if (isWin && res.code) {
+      var how2 = res.manual
         ? "Write this code in the <b>order comments</b> at checkout and we will add your gift to the order:"
         : "Use this code at checkout:";
       side.innerHTML =
-        "<h2>" + (res.alreadyPlayed ? "You already played!" : "🎉 Congratulations!") + "</h2>" +
+        "<h2>" + heading + "</h2>" +
         '<p style="font-size:17px;color:#1d1d1f;font-weight:600">' + offer + "</p>" +
-        "<p>" + how + "</p>" +
-        '<div class="psw-code"><input readonly value="' + esc(res.code) + '"><button>Copy</button></div>' +
-        (res.expires ? '<div class="psw-small">Valid until ' + esc(res.expires) + " · one order only</div>" : "") +
+        "<p>" + how2 + "</p>" + codeBox +
         '<button class="psw-btn" style="margin-top:16px">Continue shopping</button>';
-      var codeInput = side.querySelector(".psw-code input");
-      var copyBtn = side.querySelector(".psw-code button");
-      copyBtn.onclick = function () {
-        var done = function () { copyBtn.textContent = "Copied!"; };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(res.code).then(done, function () { codeInput.select(); document.execCommand("copy"); done(); });
-        else { codeInput.select(); document.execCommand("copy"); done(); }
-      };
+      copyButton(side, res.code);
     } else {
       side.innerHTML =
         "<h2>" + (res.alreadyPlayed ? "You already played" : "So close!") + "</h2>" +
         "<p>" + offer + "</p>" +
         '<button class="psw-btn" style="margin-top:8px">Continue shopping</button>';
     }
+    // crosshair back in the heading for the Christmas look
+    var h2 = side.querySelector("h2");
+    if (THEMES[THEME] && h2 && !isGift) h2.insertAdjacentHTML("afterbegin", CROSSHAIR);
     side.querySelector(".psw-btn:last-child").onclick = function () {
       var o = document.querySelector(".psw-overlay"); if (o) o.remove();
     };
