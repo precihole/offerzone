@@ -97,6 +97,7 @@
     started = true;
     getConfig().then(function (cfg) {
       if (cfg && cfg.hideProducts) addHiddenIds(cfg.hideProducts);
+      if (cfg && cfg.giftRules) setGiftRules(cfg.giftRules);
       if (!cfg || !cfg.segments || !shouldShow(cfg.settings)) return;
       setTimeout(function () {
         if (pageType.indexOf("CHECKOUT") === 0) {           // don't interrupt checkout
@@ -115,6 +116,10 @@
     if (window.Ecwid && Ecwid.OnAPILoaded && Ecwid.OnPageLoaded) {
       Ecwid.OnPageLoaded.add(function (page) { pageType = String((page && page.type) || ""); });
       Ecwid.OnPageLoaded.add(blockHiddenProductPage);
+      Ecwid.OnPageLoaded.add(checkGiftCart);
+      if (Ecwid.OnCartChanged) Ecwid.OnCartChanged.add(function () {
+        if (pageType === "CART" || /^CHECKOUT/.test(pageType)) checkGiftCart({ type: pageType });
+      });
       Ecwid.OnAPILoaded.add(hideProductsInStore);
       Ecwid.OnAPILoaded.add(start);
       Ecwid.OnAPILoaded.add(watchCouponMinimum);
@@ -124,6 +129,61 @@
       start(); // Ecwid not found (e.g. a test page): start anyway
     }
   })();
+
+  // ---------- free gifts: only with other products + the winner's coupon ----------
+  // Default rule for Free Goodies; the backend sends the full list (incl. Free Accessory).
+  var GIFT_RULES = [{ id: 884560430, coupon: "FREE GOODIES - Spin to Win gift", minOrder: 0 }];
+  function setGiftRules(rules) { if (rules && rules.length) GIFT_RULES = rules; }
+  function ruleFor(id) {
+    for (var i = 0; i < GIFT_RULES.length; i++) if (Number(GIFT_RULES[i].id) === Number(id)) return GIFT_RULES[i];
+    return null;
+  }
+  function couponKey(name) { return String(name || "").split(" - ")[0].trim().toUpperCase(); }   // "FREE GOODIES"
+  function checkGiftCart(page) {
+    var type = String((page && page.type) || "");
+    var atCheckout = /^CHECKOUT/.test(type), atCart = type === "CART";
+    if (!atCheckout && !atCart) return;
+    try {
+      Ecwid.Cart.get(function (cart) {
+        var items = (cart && cart.items) || [], gifts = [], paid = 0;
+        items.forEach(function (it) {
+          var pr = it.product || {}, rule = ruleFor(pr.id);
+          if (rule) gifts.push(rule);
+          else if ((pr.selectedPrice || pr.price || 0) > 0) paid += (pr.selectedPrice || pr.price) * (it.quantity || 1);
+        });
+        if (!gifts.length) { hideToast(); return; }
+        var applied = String((cart && cart.couponName) || "").toUpperCase();
+        var bad = gifts.filter(function (g) {
+          return paid <= 0 || applied.indexOf(couponKey(g.coupon)) < 0 || (g.minOrder > 0 && paid < g.minOrder);
+        });
+        if (!bad.length) { hideToast(); return; }
+        var g = bad[0];
+        var msg = paid <= 0
+          ? "Your FREE gift can only be ordered together with other products. Please add products to your cart."
+          : (g.minOrder > 0 && paid < g.minOrder)
+            ? "Your FREE gift needs an order of " + rupees(g.minOrder) + " or more. Add " + rupees(Math.ceil(g.minOrder - paid)) + " more, or remove the gift."
+            : "Please apply your Spin to Win code to get your FREE gift, or remove the gift from your cart.";
+        showToast(msg);
+        if (atCheckout) { try { Ecwid.openPage("cart"); } catch (e) {} }
+      });
+    } catch (e) {}
+  }
+  var toastEl = null;
+  function showToast(msg) {
+    if (!toastEl) {
+      toastEl = el("div");
+      toastEl.style.cssText = "position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483647;max-width:92vw;width:520px;box-sizing:border-box;background:#B3121F;color:#fff;padding:12px 40px 12px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.3);font:600 15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif";
+      var x = el("button", "", "&times;");
+      x.style.cssText = "position:absolute;right:8px;top:6px;background:none;border:0;color:#fff;font-size:22px;cursor:pointer";
+      x.onclick = hideToast;
+      toastEl.appendChild(el("span"));
+      toastEl.appendChild(x);
+      document.body.appendChild(toastEl);
+    }
+    toastEl.firstChild.textContent = "🎁 " + msg;
+    toastEl.style.display = "block";
+  }
+  function hideToast() { if (toastEl) toastEl.style.display = "none"; }
 
   // ---------- hide the gift product from the store ----------
   function isHiddenId(id) { return HIDE_PRODUCT_IDS.indexOf(Number(id)) >= 0; }
@@ -297,9 +357,9 @@
     // ---- Christmas theme ----
     ".psw-xmas{background:radial-gradient(ellipse at 50% 0%,rgba(28,52,104,.94),rgba(6,12,30,.96) 70%)}" +
     ".psw-moon{position:absolute;top:5%;right:7%;width:70px;height:70px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#FFFBE6,#F3D9A4);box-shadow:0 0 50px 14px rgba(255,236,180,.35);z-index:0}" +
-    ".psw-sleigh{position:absolute;bottom:3%;left:0;width:380px;z-index:0;filter:drop-shadow(0 0 10px rgba(255,236,190,.35));animation:psw-fly 14s linear infinite}" +
+    ".psw-sleigh{position:fixed;bottom:3%;left:0;width:380px;z-index:0;filter:drop-shadow(0 0 10px rgba(255,236,190,.35));animation:psw-fly 14s linear infinite}" +
     ".psw-sleigh svg{width:100%;display:block;overflow:visible;position:relative;z-index:1;animation:psw-glide 1.6s ease-in-out infinite}" +
-    "@keyframes psw-fly{0%{transform:translate(-420px,30px) rotate(-3deg)}25%{transform:translate(22vw,-30px) rotate(2deg)}50%{transform:translate(48vw,-8px) rotate(-1deg)}75%{transform:translate(74vw,-36px) rotate(2deg)}100%{transform:translate(110vw,10px) rotate(-2deg)}}" +
+    "@keyframes psw-fly{0%{transform:translate(-420px,3px) rotate(-1deg)}25%{transform:translate(22vw,-4px) rotate(1deg)}50%{transform:translate(48vw,2px) rotate(-.5deg)}75%{transform:translate(74vw,-4px) rotate(1deg)}100%{transform:translate(110vw,2px) rotate(-1deg)}}" +
     "@keyframes psw-glide{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-6px) rotate(1.5deg)}}" +
     ".psw-deer{transform-box:fill-box;transform-origin:50% 50%;animation:psw-gallop .44s ease-in-out infinite alternate}" +
     "@keyframes psw-gallop{from{transform:translateY(2px) rotate(-3deg)}to{transform:translateY(-6px) rotate(4deg)}}" +
@@ -386,6 +446,23 @@
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 
+  var savedOverflow = null;
+  function lockPageScroll() {
+    if (savedOverflow !== null) return;
+    savedOverflow = [document.documentElement.style.overflow, document.body.style.overflow];
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+  }
+  function closeOverlay() {
+    var o = document.querySelector(".psw-overlay");
+    if (o) o.remove();
+    if (savedOverflow !== null) {
+      document.documentElement.style.overflow = savedOverflow[0];
+      document.body.style.overflow = savedOverflow[1];
+      savedOverflow = null;
+    }
+  }
+
   function openPopup(cfg) {
     if (document.querySelector(".psw-overlay")) return;
     var st = cfg.settings || {};
@@ -420,6 +497,7 @@
     wheelBox.appendChild(pointer); wheelBox.appendChild(canvas);
     card.appendChild(close); card.appendChild(wheelBox); card.appendChild(side);
     overlay.appendChild(card); document.body.appendChild(overlay);
+    lockPageScroll();
     var fx = theme ? decorateChristmas(overlay, card, wheelBox) : null;
 
     var wheel = makeWheel(canvas, segs, theme && theme.target);
@@ -442,7 +520,7 @@
       if (spinning) return;
       var s = getState() || {};
       if (!s.played) setState({ closedAt: Date.now() });
-      overlay.remove();
+      closeOverlay();
     }
     close.onclick = closePopup;
     overlay.addEventListener("click", function (e) { if (e.target === overlay) closePopup(); });
@@ -566,7 +644,7 @@
     var h2 = side.querySelector("h2");
     if (THEMES[THEME] && h2 && !isGift) h2.insertAdjacentHTML("afterbegin", CROSSHAIR);
     side.querySelector(".psw-btn:last-child").onclick = function () {
-      var o = document.querySelector(".psw-overlay"); if (o) o.remove();
+      closeOverlay();
     };
   }
 
@@ -690,6 +768,25 @@
       sleigh.appendChild(sp);
     }
     overlay.insertBefore(sleigh, overlay.firstChild);
+    // keep the sleigh in the empty space below (or above) the popup, never behind it
+    var placeSleigh = function () {
+      if (!document.body.contains(sleigh)) return;
+      var r = card.getBoundingClientRect(), H = window.innerHeight;
+      var full = window.innerWidth <= 640 ? 250 : 380;                 // normal sleigh width
+      var hFor = function (w) { return w * 112 / 410 + w * 0.05 + 18; };   // sleigh height + tilt/bobbing room
+      var below = H - r.bottom - 6, above = r.top - 6;
+      var room = Math.max(below, above);
+      var w = Math.min(full, (room - 18) / (112 / 410 + 0.05));       // shrink to fit the free space
+      if (w < 170) { sleigh.style.display = "none"; return; }          // too little space: don't fly over the popup
+      sleigh.style.width = w + "px";
+      sleigh.style.display = "";
+      sleigh.style.bottom = "auto";
+      sleigh.style.top = (below >= above ? r.bottom + 6 + w * 0.025 + 6 : r.top - hFor(w) + w * 0.025) + "px";
+    };
+    setTimeout(placeSleigh, 0);
+    window.addEventListener("resize", placeSleigh);
+    overlay.addEventListener("scroll", placeSleigh);
+    if (window.ResizeObserver) new ResizeObserver(placeSleigh).observe(card);
     var snow = el("div", "psw-snow");
     for (var i = 0; i < 50; i++) {
       var f = el("span", "psw-flake", Math.random() < 0.55 ? "❄" : "•");
