@@ -41,12 +41,17 @@
   // ---------- small storage helpers (storage can be blocked in some browsers) ----------
   function getState() { try { return JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e) { return null; } }
   function setState(v) { try { localStorage.setItem(STORE_KEY, JSON.stringify(v)); } catch (e) {} }
+  // closed during this visit? (sessionStorage is cleared when the browser/tab session ends)
+  function closedThisVisit() { try { return sessionStorage.getItem("psw_closed") === "1"; } catch (e) { return false; } }
+  function markClosedThisVisit() { try { sessionStorage.setItem("psw_closed", "1"); } catch (e) {} }
   function shouldShow(settings) {
     var s = getState();
-    if (!s) return true;
-    if (s.played) return false;
-    if (s.closedAt) return Date.now() - s.closedAt > (settings.showAgainAfterDays || 3) * 86400000;
-    return true;
+    if (s && s.played) return false;                 // already spun: never again
+    if (closedThisVisit()) return false;             // closed it earlier in this visit
+    if (!s || !s.closedAt) return true;
+    var days = settings && settings.showAgainAfterDays != null ? Number(settings.showAgainAfterDays) : 3;
+    if (!(days > 0)) return true;                    // 0 = show again on the next visit
+    return Date.now() - s.closedAt > days * 86400000;
   }
 
   // ---------- backend calls ----------
@@ -668,7 +673,7 @@
     function closePopup() {
       if (spinning) return;
       var s = getState() || {};
-      if (!s.played) setState({ closedAt: Date.now() });
+      if (!s.played) { setState({ closedAt: Date.now() }); markClosedThisVisit(); }
       requestClose();
     }
     close.onclick = closePopup;
