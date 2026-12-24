@@ -117,9 +117,10 @@
       Ecwid.OnPageLoaded.add(function (page) { pageType = String((page && page.type) || ""); });
       Ecwid.OnPageLoaded.add(blockHiddenProductPage);
       Ecwid.OnPageLoaded.add(checkGiftCart);
+      Ecwid.OnPageLoaded.add(function (page) { verifySpinCoupon(page && page.type); });
       if (Ecwid.OnCartChanged) Ecwid.OnCartChanged.add(function (cart) {
         syncGiftsWithCoupon(cart);
-        if (pageType === "CART" || /^CHECKOUT/.test(pageType)) setTimeout(function () { checkGiftCart({ type: pageType }); }, 900);
+        if (pageType === "CART" || /^CHECKOUT/.test(pageType)) setTimeout(function () { checkGiftCart({ type: pageType }); verifySpinCoupon(pageType); }, 900);
       });
       Ecwid.OnPageLoaded.add(function (page) {
         if (page && (page.type === "CART" || /^CHECKOUT/.test(String(page.type)))) {
@@ -218,25 +219,67 @@
     } else add();
   }
 
-  var toastEl = null;
-  function showToast(msg, good) {
-    if (!toastEl) {
-      toastEl = el("div");
-      toastEl.style.cssText = "position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483647;max-width:92vw;width:520px;box-sizing:border-box;background:#B3121F;color:#fff;padding:12px 40px 12px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.3);font:600 15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif";
+  var toasts = {};
+  function showToast(msg, good, key, action) {
+    key = key || "gift";
+    var t = toasts[key];
+    if (!t) {
+      t = toasts[key] = el("div");
+      t.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);z-index:2147483647;max-width:92vw;width:520px;box-sizing:border-box;color:#fff;padding:12px 40px 12px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.3);font:600 15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif";
+      t.style.top = (key === "gift" ? 16 : 96) + "px";
       var x = el("button", "", "&times;");
       x.style.cssText = "position:absolute;right:8px;top:6px;background:none;border:0;color:#fff;font-size:22px;cursor:pointer";
-      x.onclick = hideToast;
-      toastEl.appendChild(el("span"));
-      toastEl.appendChild(x);
-      document.body.appendChild(toastEl);
+      x.onclick = function () { hideToast(key); };
+      var b = el("button");
+      b.style.cssText = "display:none;margin-top:8px;padding:7px 16px;border:0;border-radius:8px;background:#fff;color:#B3121F;font-weight:800;cursor:pointer";
+      t.appendChild(el("span")); t.appendChild(b); t.appendChild(x);
+      document.body.appendChild(t);
     }
-    toastEl.firstChild.textContent = "🎁 " + msg;
-    toastEl.style.background = good ? "#146B3A" : "#B3121F";
-    toastEl.style.display = "block";
-    clearTimeout(showToast.t);
-    if (good) showToast.t = setTimeout(hideToast, 6000);
+    t.firstChild.textContent = "🎁 " + msg;
+    t.style.background = good ? "#146B3A" : "#B3121F";
+    var btn = t.childNodes[1];
+    if (action) { btn.textContent = action.label; btn.onclick = action.run; btn.style.display = "block"; }
+    else btn.style.display = "none";
+    t.style.display = "block";
+    clearTimeout(t._timer);
+    if (good) t._timer = setTimeout(function () { hideToast(key); }, 6000);
   }
-  function hideToast() { if (toastEl) toastEl.style.display = "none"; }
+  function hideToast(key) { var t = toasts[key || "gift"]; if (t) t.style.display = "none"; }
+
+  // ---------- Spin to Win codes work only for the signed-in winner ----------
+  // The coupon name ends with the winner's email ("... - name@mail.com"). At the cart/checkout we
+  // compare it with the customer signed in to the store; checkout is blocked until they match.
+  function spinEmailOf(couponName) {
+    var n = String(couponName || "");
+    if (!/spin to win/i.test(n)) return null;
+    var m = n.match(/ - ([^\s]+@[^\s]+)\s*$/);
+    return m ? m[1].toLowerCase() : null;
+  }
+  function maskMail(e) {
+    var p = String(e).split("@"); if (p.length < 2) return e;
+    var u = p[0]; return (u.length <= 2 ? u[0] + "*" : u[0] + "*****" + u[u.length - 1]) + "@" + p[1];
+  }
+  function verifySpinCoupon(type) {
+    type = String(type || pageType || "");
+    if (type !== "CART" && !/^CHECKOUT/.test(type)) return;
+    try {
+      Ecwid.Cart.get(function (cart) {
+        var spinEmail = spinEmailOf(cart && cart.couponName);
+        if (!spinEmail) { hideToast("verify"); return; }
+        var check = function (customer) {
+          var me = customer && customer.email ? String(customer.email).trim().toLowerCase() : null;
+          if (me === spinEmail) { hideToast("verify"); return; }
+          var signIn = { label: "Sign in", run: function () { try { Ecwid.openPage("account", { returnurl: location.href }); } catch (e) {} } };
+          showToast(me
+            ? "This Spin to Win code belongs to " + maskMail(spinEmail) + ". You are signed in as " + maskMail(me) + ". Please sign in with the email you used to spin."
+            : "Please sign in with " + maskMail(spinEmail) + " (the email you used to spin) to use this Spin to Win code.",
+            false, "verify", signIn);
+          if (/^CHECKOUT/.test(type)) { try { Ecwid.openPage("cart"); } catch (e) {} }
+        };
+        if (Ecwid.Customer && Ecwid.Customer.get) Ecwid.Customer.get(check); else check(null);
+      });
+    } catch (e) {}
+  }
 
   // ---------- hide the gift product from the store ----------
   function isHiddenId(id) { return HIDE_PRODUCT_IDS.indexOf(Number(id)) >= 0; }
@@ -407,6 +450,8 @@
     ".psw-code button{padding:0 16px;border:0;border-radius:10px;background:#1D3557;color:#fff;font-weight:600;cursor:pointer}" +
     ".psw-small{font-size:13px;color:#666}" +
     ".psw-note{font-size:12px;color:#888;margin-top:10px}" +
+    ".psw-mailbox{margin:10px 0 4px;padding:12px 14px;border-radius:10px;background:#F2FBF5;border:2px dashed #146B3A;color:#1d1d1f;font-size:15px;line-height:1.45;text-align:left}" +
+    ".psw-mailbox span{display:block;margin-top:4px;font-size:13px;color:#555}" +
     ".psw-remind{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(6,12,30,.55);animation:psw-fade .2s ease}" +
     ".psw-remind-box{position:relative;background:#FFFCF7;border-radius:16px;max-width:400px;width:100%;box-sizing:border-box;padding:24px 22px 18px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.45);border-top:8px solid #B3121F;color:#1d1d1f}" +
     ".psw-remind-box h3{margin:8px 0 6px;font-size:22px;color:#B3121F}" +
@@ -596,7 +641,7 @@
       '<input class="psw-input" type="email" placeholder="Your email address" autocomplete="email">' +
       '<button class="psw-btn">' + esc(st.buttonText || "SPIN") + "</button>" +
       '<div class="psw-err"></div>' +
-      '<div class="psw-note">One spin per email. Coupons are single-use.</div>';
+      '<div class="psw-note">' + (cfg.emailCodes ? "📧 Your code will be sent to this email. One spin per email." : "One spin per email. Coupons are single-use.") + '</div>';
 
     wheelBox.appendChild(pointer); wheelBox.appendChild(canvas);
     card.appendChild(close); card.appendChild(wheelBox); card.appendChild(side);
@@ -688,28 +733,38 @@
     var isWin = res.win !== undefined ? res.win : !!res.code;
     var isGift = res.isGift || /FREE/i.test(res.label || "");
     var gift = res.gift || null;
-    var codeBox = res.code
-      ? '<div class="psw-code"><input readonly value="' + esc(res.code) + '"><button>Copy</button></div>' +
-        (res.expires ? '<div class="psw-small">Valid until ' + esc(res.expires) + " · one order only</div>" : "")
-      : "";
+    var hasCode = !!(res.code || res.emailed);
+    var thisCode = res.emailed ? "the code from your email" : "this code";
+    var codeBox = res.emailed
+      ? '<div class="psw-mailbox">📧 ' +
+          (res.alreadyPlayed
+            ? (res.resent ? "We've sent your code again to <b>" + esc(res.sentTo) + "</b>." : "Your code was sent to <b>" + esc(res.sentTo) + "</b>.")
+            : "Your code has been sent to <b>" + esc(res.sentTo) + "</b>.") +
+          '<span>Check your inbox and spam folder.' + (res.expires ? " Valid until " + esc(res.expires) + " · one order only." : "") +
+          " Sign in to the store with this email at checkout to use it.</span></div>"
+      : res.code
+        ? '<div class="psw-code"><input readonly value="' + esc(res.code) + '"><button>Copy</button></div>' +
+          '<div class="psw-small">' + (res.expires ? "Valid until " + esc(res.expires) + " · one order only · " : "") +
+          "sign in with the email you used to spin</div>"
+        : "";
     var heading = res.alreadyPlayed ? "You already played!" : "🎉 Congratulations!";
 
-    if (isWin && res.code && isGift && res.surprise) {
+    if (isWin && hasCode && isGift && res.surprise) {
       side.innerHTML =
         giftBoxHTML({ mystery: true }) +
         '<h2 style="justify-content:center;text-align:center">' + heading + "</h2>" +
         '<div class="psw-gift-name" style="text-align:center">You\'ve won FREE Precihole goodies! 🎁</div>' +
-        '<p style="margin-bottom:4px;text-align:center">Apply this code at checkout and we\'ll pack a <b>surprise gift</b> with your order:</p>' +
+        '<p style="margin-bottom:4px;text-align:center">Apply ' + thisCode + ' at checkout and we\'ll pack a <b>surprise gift</b> with your order:</p>' +
         codeBox +
         '<button class="psw-btn" style="margin-top:12px">Continue shopping</button>';
       copyButton(side, res.code);
-    } else if (isWin && res.code && isGift) {
+    } else if (isWin && hasCode && isGift) {
       var how, giftBtn = "";
       if (gift && !res.manual) {
-        how = "Apply this code at checkout and your FREE gift will be <b>added to your order automatically</b>" +
+        how = "Apply " + thisCode + " at checkout and your FREE gift will be <b>added to your order automatically</b>" +
               (res.minOrder > 0 ? " (on orders of <b>" + rupees(res.minOrder) + "</b> and above)" : "") + ":";
       } else {
-        how = "Write this code in the <b>order comments</b> at checkout and we will add your gift to the order:";
+        how = "Write " + thisCode + " in the <b>order comments</b> at checkout and we will add your gift to the order:";
       }
       side.innerHTML =
         giftBoxHTML(gift) +
@@ -729,10 +784,10 @@
           } });
         } catch (e) { gb.disabled = false; gb.textContent = "Add my free gift to cart 🎁"; }
       };
-    } else if (isWin && res.code) {
+    } else if (isWin && hasCode) {
       var how2 = res.manual
-        ? "Write this code in the <b>order comments</b> at checkout and we will add your gift to the order:"
-        : "Use this code at checkout:";
+        ? "Write " + thisCode + " in the <b>order comments</b> at checkout and we will add your gift to the order:"
+        : "Use " + thisCode + " at checkout" + (res.minOrder > 0 ? " (minimum order <b>" + rupees(res.minOrder) + "</b>)" : "") + ":";
       side.innerHTML =
         "<h2>" + heading + "</h2>" +
         '<p style="font-size:17px;color:#1d1d1f;font-weight:600">' + offer + "</p>" +
