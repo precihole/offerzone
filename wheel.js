@@ -117,8 +117,14 @@
       Ecwid.OnPageLoaded.add(function (page) { pageType = String((page && page.type) || ""); });
       Ecwid.OnPageLoaded.add(blockHiddenProductPage);
       Ecwid.OnPageLoaded.add(checkGiftCart);
-      if (Ecwid.OnCartChanged) Ecwid.OnCartChanged.add(function () {
-        if (pageType === "CART" || /^CHECKOUT/.test(pageType)) checkGiftCart({ type: pageType });
+      if (Ecwid.OnCartChanged) Ecwid.OnCartChanged.add(function (cart) {
+        syncGiftsWithCoupon(cart);
+        if (pageType === "CART" || /^CHECKOUT/.test(pageType)) setTimeout(function () { checkGiftCart({ type: pageType }); }, 900);
+      });
+      Ecwid.OnPageLoaded.add(function (page) {
+        if (page && (page.type === "CART" || /^CHECKOUT/.test(String(page.type)))) {
+          try { Ecwid.Cart.get(syncGiftsWithCoupon); } catch (e) {}
+        }
       });
       Ecwid.OnAPILoaded.add(hideProductsInStore);
       Ecwid.OnAPILoaded.add(start);
@@ -162,14 +168,58 @@
           ? "Your FREE gift can only be ordered together with other products. Please add products to your cart."
           : (g.minOrder > 0 && paid < g.minOrder)
             ? "Your FREE gift needs an order of " + rupees(g.minOrder) + " or more. Add " + rupees(Math.ceil(g.minOrder - paid)) + " more, or remove the gift."
-            : "Please apply your Spin to Win code to get your FREE gift, or remove the gift from your cart.";
+            : "Your FREE gift comes with your Spin to Win code. Please apply your code at checkout.";
         showToast(msg);
         if (atCheckout) { try { Ecwid.openPage("cart"); } catch (e) {} }
       });
     } catch (e) {}
   }
+  // Like the other offers: the Spin to Win code decides. Code applied -> gift added to the cart;
+  // code removed -> gift taken out. Customers can't keep a gift without its code.
+  var syncing = false, lastSync = 0;
+  function syncGiftsWithCoupon(cart) {
+    if (syncing || !cart || !GIFT_RULES.length) return;
+    var items = cart.items || [], applied = String(cart.couponName || "").toUpperCase(), paid = 0;
+    items.forEach(function (it) {
+      var pr = it.product || {};
+      if (!ruleFor(pr.id)) paid += (pr.selectedPrice || pr.price || 0) * (it.quantity || 1);
+    });
+    var toRemove = [], toAdd = null, removedName = "";
+    GIFT_RULES.forEach(function (rule) {
+      var has = applied.indexOf(couponKey(rule.coupon)) >= 0;
+      var idx = [];
+      items.forEach(function (it, i) { if (Number((it.product || {}).id) === Number(rule.id)) idx.push(i); });
+      var qty = 0; idx.forEach(function (i) { qty += items[i].quantity || 1; });
+      if (!has && idx.length) {                                   // gift without its code -> take it out
+        toRemove = toRemove.concat(idx); removedName = (items[idx[0]].product || {}).name || "free gift";
+      } else if (has && qty > 1) {                                 // more than one gift -> keep exactly one
+        toRemove = toRemove.concat(idx); toAdd = toAdd || rule;
+      } else if (has && !idx.length && paid > 0 && !(rule.minOrder > 0 && paid < rule.minOrder)) {
+        toAdd = toAdd || rule;                                     // code applied -> add the gift
+      }
+    });
+    if (!toRemove.length && !toAdd) return;
+    if (Date.now() - lastSync < 800) return;           // avoid loops while Ecwid updates the cart
+    lastSync = Date.now();
+    syncing = true;
+    var done = function () { syncing = false; };
+    var add = function () {
+      if (!toAdd) return done();
+      try { Ecwid.Cart.addProduct({ id: Number(toAdd.id), quantity: 1, callback: function (ok) {
+        done(); if (ok) showToast("Your FREE gift has been added to your cart. Merry Christmas! 🎄", true);
+      } }); } catch (e) { done(); }
+    };
+    if (toRemove.length) {
+      toRemove.sort(function (a, b) { return b - a; });
+      try { Ecwid.Cart.removeProducts(toRemove, function () {
+        if (!toAdd && removedName) showToast("The " + removedName + " comes with your Spin to Win code. Apply your code to get it.");
+        add();
+      }); } catch (e) { done(); }
+    } else add();
+  }
+
   var toastEl = null;
-  function showToast(msg) {
+  function showToast(msg, good) {
     if (!toastEl) {
       toastEl = el("div");
       toastEl.style.cssText = "position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483647;max-width:92vw;width:520px;box-sizing:border-box;background:#B3121F;color:#fff;padding:12px 40px 12px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.3);font:600 15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif";
@@ -181,7 +231,10 @@
       document.body.appendChild(toastEl);
     }
     toastEl.firstChild.textContent = "🎁 " + msg;
+    toastEl.style.background = good ? "#146B3A" : "#B3121F";
     toastEl.style.display = "block";
+    clearTimeout(showToast.t);
+    if (good) showToast.t = setTimeout(hideToast, 6000);
   }
   function hideToast() { if (toastEl) toastEl.style.display = "none"; }
 
@@ -354,6 +407,13 @@
     ".psw-code button{padding:0 16px;border:0;border-radius:10px;background:#1D3557;color:#fff;font-weight:600;cursor:pointer}" +
     ".psw-small{font-size:13px;color:#666}" +
     ".psw-note{font-size:12px;color:#888;margin-top:10px}" +
+    ".psw-remind{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(6,12,30,.55);animation:psw-fade .2s ease}" +
+    ".psw-remind-box{position:relative;background:#FFFCF7;border-radius:16px;max-width:400px;width:100%;box-sizing:border-box;padding:24px 22px 18px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.45);border-top:8px solid #B3121F;color:#1d1d1f}" +
+    ".psw-remind-box h3{margin:8px 0 6px;font-size:22px;color:#B3121F}" +
+    ".psw-remind-box p{margin:0 0 12px;font-size:15px;line-height:1.45;color:#444}" +
+    ".psw-remind-code{font-size:22px;font-weight:800;letter-spacing:1px;padding:10px;border:2px dashed #146B3A;border-radius:10px;background:#F2FBF5;margin-bottom:6px;user-select:all}" +
+    ".psw-remind-box .psw-btn{background:linear-gradient(180deg,#1A8A4A,#11603A);animation:none}" +
+    ".psw-remind-skip{display:block;width:100%;margin-top:8px;padding:8px;background:none;border:0;color:#666;font-size:14px;text-decoration:underline;cursor:pointer}" +
     // ---- Christmas theme ----
     ".psw-xmas{background:radial-gradient(ellipse at 50% 0%,rgba(28,52,104,.94),rgba(6,12,30,.96) 70%)}" +
     ".psw-moon{position:absolute;top:5%;right:7%;width:70px;height:70px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#FFFBE6,#F3D9A4);box-shadow:0 0 50px 14px rgba(255,236,180,.35);z-index:0}" +
@@ -446,6 +506,7 @@
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 
+  var wonResult = null, codeCopied = false, reminded = false;   // for the "save your code" reminder
   var savedOverflow = null;
   function lockPageScroll() {
     if (savedOverflow !== null) return;
@@ -461,6 +522,49 @@
       document.body.style.overflow = savedOverflow[1];
       savedOverflow = null;
     }
+  }
+
+  function copyText(text, input) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).catch(function () { legacy(); });
+    } catch (e) {}
+    legacy();
+    return Promise.resolve();
+    function legacy() {
+      var t = input || document.createElement("input");
+      if (!input) { t.value = text; t.style.position = "fixed"; t.style.opacity = "0"; document.body.appendChild(t); }
+      t.select(); try { document.execCommand("copy"); } catch (e) {}
+      if (!input) t.remove();
+    }
+  }
+
+  // Before closing: if a code was won and not copied, remind the customer to save it (once)
+  function requestClose() {
+    var overlay = document.querySelector(".psw-overlay");
+    if (!overlay) return;
+    if (!wonResult || codeCopied || reminded) return closeOverlay();
+    reminded = true;
+    var r = el("div", "psw-remind");
+    r.innerHTML =
+      '<div class="psw-remind-box" role="dialog" aria-label="Save your coupon code">' +
+        '<div style="font-size:38px;line-height:1">🎁</div>' +
+        "<h3>Don't lose your coupon!</h3>" +
+        "<p>Copy your code and save it (a note or screenshot works). You'll need it at checkout.</p>" +
+        '<div class="psw-remind-code">' + esc(wonResult.code) + "</div>" +
+        (wonResult.expires ? '<div class="psw-small">Valid until ' + esc(wonResult.expires) + " · one order only</div>" : "") +
+        '<button class="psw-btn" data-r="copy" style="margin-top:14px">Copy code &amp; close</button>' +
+        '<button class="psw-remind-skip" data-r="skip">I\'ve saved it, close</button>' +
+      "</div>";
+    overlay.appendChild(r);
+    r.querySelector('[data-r="copy"]').onclick = function () {
+      var b = this; codeCopied = true;
+      copyText(wonResult.code).then(function () {
+        b.textContent = "Copied! ✓";
+        setTimeout(closeOverlay, 700);
+      });
+    };
+    r.querySelector('[data-r="skip"]').onclick = closeOverlay;
+    r.addEventListener("click", function (e) { if (e.target === r) r.remove(); });   // click outside = back to popup
   }
 
   function openPopup(cfg) {
@@ -520,7 +624,7 @@
       if (spinning) return;
       var s = getState() || {};
       if (!s.played) setState({ closedAt: Date.now() });
-      closeOverlay();
+      requestClose();
     }
     close.onclick = closePopup;
     overlay.addEventListener("click", function (e) { if (e.target === overlay) closePopup(); });
@@ -570,6 +674,7 @@
     var copyBtn = side.querySelector(".psw-code button");
     if (!copyBtn) return;
     copyBtn.onclick = function () {
+      codeCopied = true;
       var done = function () { copyBtn.textContent = "Copied!"; };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, function () { codeInput.select(); document.execCommand("copy"); done(); });
       else { codeInput.select(); document.execCommand("copy"); done(); }
@@ -577,6 +682,7 @@
   }
 
   function showResult(side, res) {
+    wonResult = res && res.code ? res : null; codeCopied = false; reminded = false;
     try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
     var offer = esc(res.description || res.label);
     var isWin = res.win !== undefined ? res.win : !!res.code;
@@ -600,9 +706,8 @@
     } else if (isWin && res.code && isGift) {
       var how, giftBtn = "";
       if (gift && !res.manual) {
-        how = "Add it to your cart and apply this code at checkout. It will be <b>FREE</b>" +
-              (res.minOrder > 0 ? " on orders of <b>" + rupees(res.minOrder) + "</b> and above" : "") + ":";
-        giftBtn = '<button class="psw-btn psw-btn-gift" data-psw-gift>Add my free gift to cart 🎁</button>';
+        how = "Apply this code at checkout and your FREE gift will be <b>added to your order automatically</b>" +
+              (res.minOrder > 0 ? " (on orders of <b>" + rupees(res.minOrder) + "</b> and above)" : "") + ":";
       } else {
         how = "Write this code in the <b>order comments</b> at checkout and we will add your gift to the order:";
       }
@@ -644,7 +749,7 @@
     var h2 = side.querySelector("h2");
     if (THEMES[THEME] && h2 && !isGift) h2.insertAdjacentHTML("afterbegin", CROSSHAIR);
     side.querySelector(".psw-btn:last-child").onclick = function () {
-      closeOverlay();
+      requestClose();
     };
   }
 
