@@ -103,6 +103,8 @@
     getConfig().then(function (cfg) {
       if (cfg && cfg.hideProducts) addHiddenIds(cfg.hideProducts);
       if (cfg && cfg.giftRules) setGiftRules(cfg.giftRules);
+      if (cfg && cfg.excludeIds) EXCLUDE_IDS = cfg.excludeIds.map(Number);
+      if (cfg && cfg.excludeNote) EXCLUDE_NOTE = cfg.excludeNote;
       if (!cfg || !cfg.segments || !shouldShow(cfg.settings)) return;
       setTimeout(function () {
         if (pageType.indexOf("CHECKOUT") === 0) {           // don't interrupt checkout
@@ -145,6 +147,8 @@
   // ---------- free gifts: only with other products + the winner's coupon ----------
   // Default rule for Free Goodies; the backend sends the full list (incl. Free Accessory).
   var GIFT_RULES = [{ id: 884560430, coupon: "FREE GOODIES - Spin to Win gift", minOrder: 0 }];
+  var EXCLUDE_IDS = [], EXCLUDE_NOTE = "";          // products Spin to Win codes don't apply to (PP75)
+  function isExcluded(id) { return EXCLUDE_IDS.indexOf(Number(id)) >= 0; }
   function setGiftRules(rules) { if (rules && rules.length) GIFT_RULES = rules; }
   function ruleFor(id) {
     for (var i = 0; i < GIFT_RULES.length; i++) if (Number(GIFT_RULES[i].id) === Number(id)) return GIFT_RULES[i];
@@ -161,7 +165,7 @@
         items.forEach(function (it) {
           var pr = it.product || {}, rule = ruleFor(pr.id);
           if (rule) gifts.push(rule);
-          else if ((pr.selectedPrice || pr.price || 0) > 0) paid += (pr.selectedPrice || pr.price) * (it.quantity || 1);
+          else if (!isExcluded(pr.id) && (pr.selectedPrice || pr.price || 0) > 0) paid += (pr.selectedPrice || pr.price) * (it.quantity || 1);
         });
         if (!gifts.length) { hideToast(); return; }
         var applied = String((cart && cart.couponName) || "").toUpperCase();
@@ -188,7 +192,7 @@
     var items = cart.items || [], applied = String(cart.couponName || "").toUpperCase(), paid = 0;
     items.forEach(function (it) {
       var pr = it.product || {};
-      if (!ruleFor(pr.id)) paid += (pr.selectedPrice || pr.price || 0) * (it.quantity || 1);
+      if (!ruleFor(pr.id) && !isExcluded(pr.id)) paid += (pr.selectedPrice || pr.price || 0) * (it.quantity || 1);
     });
     var toRemove = [], toAdd = null, removedName = "";
     GIFT_RULES.forEach(function (rule) {
@@ -375,10 +379,12 @@
       try {
         Ecwid.Cart.get(function (cart) {
           var sub = cart && cart.subtotal;
-          if (typeof sub !== "number") {
+          var hasExcl = ((cart && cart.items) || []).some(function (it) { return isExcluded((it.product || {}).id); });
+          if (typeof sub !== "number" || hasExcl) {
             sub = 0;
             ((cart && cart.items) || []).forEach(function (it) {
               var pr = it.product || {};
+              if (isExcluded(pr.id)) return;
               sub += (pr.selectedPrice || pr.price || 0) * (it.quantity || 0);
             });
           }
@@ -401,10 +407,14 @@
     var notApply = NOTAPPLY_RE.test(textNode.nodeValue);
     return Promise.all([getCouponInfo(code), getCartSubtotal()]).then(function (v) {
       var info = v[0] || {}, sub = v[1], msg = null, giftBtn = false;
-      if (notApply && info.giftId) {
+      if (notApply && /^SPIN-/i.test(code) && !info.giftId && EXCLUDE_NOTE) {
+        msg = "This Spin to Win code can't be used on PP75 Champion Air Pistol. Add other products to use it.";
+      } else if (notApply && info.giftId) {
         msg = "This code is for your FREE gift" + (info.giftName ? " (" + info.giftName + ")" : "") +
               ". Add it to your cart first, then click Apply again.";
         giftBtn = true;
+      } else if (notApply && v[0]) {
+        msg = "This Spin to Win code can't be used on the products in your cart. Some products are not part of this offer.";
       } else if (!notApply) {
         var min = info.minOrder;
         msg = (min && sub != null && min > sub)
@@ -746,11 +756,11 @@
             ? (res.resent ? "We've sent your code again to <b>" + esc(res.sentTo) + "</b>." : "Your code was sent to <b>" + esc(res.sentTo) + "</b>.")
             : "Your code has been sent to <b>" + esc(res.sentTo) + "</b>.") +
           '<span>Check your inbox and spam folder.' + (res.expires ? " Valid until " + esc(res.expires) + " · one order only." : "") +
-          " Sign in to the store with this email at checkout to use it.</span></div>"
+          " Sign in to the store with this email at checkout to use it." + (EXCLUDE_NOTE ? " " + esc(EXCLUDE_NOTE) + "." : "") + "</span></div>"
       : res.code
         ? '<div class="psw-code"><input readonly value="' + esc(res.code) + '"><button>Copy</button></div>' +
           '<div class="psw-small">' + (res.expires ? "Valid until " + esc(res.expires) + " · one order only · " : "") +
-          "sign in with the email you used to spin</div>"
+          "sign in with the email you used to spin" + (EXCLUDE_NOTE ? " · " + esc(EXCLUDE_NOTE) : "") + "</div>"
         : "";
     var heading = res.alreadyPlayed ? "You already played!" : "🎉 Congratulations!";
 
