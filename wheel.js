@@ -6,6 +6,12 @@
  * Use "DEMO" to try the look without a backend (fake prizes, no real coupons).
  */
 (function () {
+  // Loaded both by Ecwid (store pages) and by the website footer (all pages): run only once.
+  if (window.__pswLoaded) return;
+  window.__pswLoaded = true;
+  var STORE_URL = "https://www.preciholesports.com/store";   // where "Shop now" goes on non-store pages
+  var onStore = false;                                        // true when the Ecwid store is on this page
+  var goStoreAfterClose = false;
   var API = "https://offerzone.erpadmin-7d5.workers.dev"; // <-- change this
 
   // Seasonal look. "christmas" = festive colours, snow and lights. Set to "" after the season.
@@ -121,6 +127,7 @@
   var tries = 0;
   (function waitForEcwid() {
     if (window.Ecwid && Ecwid.OnAPILoaded && Ecwid.OnPageLoaded) {
+      onStore = true;
       Ecwid.OnPageLoaded.add(function (page) { pageType = String((page && page.type) || ""); });
       Ecwid.OnPageLoaded.add(blockHiddenProductPage);
       Ecwid.OnPageLoaded.add(checkGiftCart);
@@ -137,7 +144,8 @@
       Ecwid.OnAPILoaded.add(hideProductsInStore);
       Ecwid.OnAPILoaded.add(start);
       Ecwid.OnAPILoaded.add(watchCouponMinimum);
-    } else if (tries++ < 50) {
+    } else if (tries++ < 50 && (document.querySelector('script[src*="ecwid.com"]') || tries < 6)) {
+      // keep waiting only while an Ecwid store script is on the page (home, blog etc. start after ~1 s)
       setTimeout(waitForEcwid, 200);
     } else {
       start(); // Ecwid not found (e.g. a test page): start anyway
@@ -161,9 +169,10 @@
     if (!atCheckout && !atCart) return;
     try {
       Ecwid.Cart.get(function (cart) {
-        var items = (cart && cart.items) || [], gifts = [], paid = 0;
+        var items = (cart && cart.items) || [], gifts = [], paid = 0, hasExcl = false;
         items.forEach(function (it) {
           var pr = it.product || {}, rule = ruleFor(pr.id);
+          if (isExcluded(pr.id)) hasExcl = true;
           if (rule) gifts.push(rule);
           else if (!isExcluded(pr.id) && (pr.selectedPrice || pr.price || 0) > 0) paid += (pr.selectedPrice || pr.price) * (it.quantity || 1);
         });
@@ -174,10 +183,12 @@
         });
         if (!bad.length) { hideToast(); return; }
         var g = bad[0];
+        var pp = hasExcl ? " (PP75 Champion Air Pistol doesn't count)" : "";
         var msg = paid <= 0
-          ? "Your FREE gift can only be ordered together with other products. Please add products to your cart."
+          ? (hasExcl ? "Free gifts can't be used with PP75 Champion Air Pistol. Please add other products to your cart, or remove the gift."
+                     : "Your FREE gift can only be ordered together with other products. Please add products to your cart.")
           : (g.minOrder > 0 && paid < g.minOrder)
-            ? "Your FREE gift needs an order of " + rupees(g.minOrder) + " or more. Add " + rupees(Math.ceil(g.minOrder - paid)) + " more, or remove the gift."
+            ? "Your FREE gift needs an order of " + rupees(g.minOrder) + " or more" + pp + ". Add " + rupees(Math.ceil(g.minOrder - paid)) + " more, or remove the gift."
             : "Your FREE gift comes with your Spin to Win code. Please apply your code at checkout.";
         showToast(msg);
         if (atCheckout) { try { Ecwid.openPage("cart"); } catch (e) {} }
@@ -402,17 +413,46 @@
   function rupees(n) {
     try { return "₹" + Number(n).toLocaleString("en-IN", { maximumFractionDigits: 0 }); } catch (e) { return "₹" + Math.round(n); }
   }
+  // what is in the cart besides PP75 (excluded) and the free gifts
+  function getCartMix() {
+    return new Promise(function (ok) {
+      try {
+        Ecwid.Cart.get(function (cart) {
+          var hasExcl = false, other = 0;
+          ((cart && cart.items) || []).forEach(function (it) {
+            var pr = it.product || {};
+            if (isExcluded(pr.id)) { hasExcl = true; return; }
+            if (ruleFor(pr.id)) return;
+            other += (pr.selectedPrice || pr.price || 0) * (it.quantity || 1);
+          });
+          ok({ hasExcl: hasExcl, other: other });
+        });
+      } catch (e) { ok({ hasExcl: false, other: 0 }); }
+    });
+  }
   function rewriteLow(textNode) {
     var code = findCouponCode(textNode);
     var notApply = NOTAPPLY_RE.test(textNode.nodeValue);
-    return Promise.all([getCouponInfo(code), getCartSubtotal()]).then(function (v) {
-      var info = v[0] || {}, sub = v[1], msg = null, giftBtn = false;
-      if (notApply && /^SPIN-/i.test(code) && !info.giftId && EXCLUDE_NOTE) {
+    return Promise.all([getCouponInfo(code), getCartSubtotal(), getCartMix()]).then(function (v) {
+      var info = v[0] || {}, sub = v[1], mix = v[2] || {}, msg = null, giftBtn = false;
+      var isSpin = /^SPIN-/i.test(code);
+      var pp75Only = isSpin && mix.hasExcl && !(mix.other > 0);
+      if (pp75Only && EXCLUDE_NOTE) {
+        // only PP75 (+ maybe the gift) in the cart: no Spin to Win code or gift on it
+        msg = "Spin to Win codes and free gifts can't be used on PP75 Champion Air Pistol. Add other products to your cart to use this code.";
+      } else if (notApply && isSpin && !info.giftId && EXCLUDE_NOTE) {
         msg = "This Spin to Win code can't be used on PP75 Champion Air Pistol. Add other products to use it.";
       } else if (notApply && info.giftId) {
-        msg = "This code is for your FREE gift" + (info.giftName ? " (" + info.giftName + ")" : "") +
-              ". Add it to your cart first, then click Apply again.";
-        giftBtn = true;
+        var need = Number(info.minOrder) || 0;
+        if (need > 0 && mix.other < need) {
+          msg = "This code is for your FREE gift" + (info.giftName ? " (" + info.giftName + ")" : "") +
+                ". It needs an order of " + rupees(need) + " or more" + (mix.hasExcl ? " (PP75 Champion Air Pistol doesn't count)" : "") +
+                ". Add " + rupees(Math.ceil(need - mix.other)) + " more.";
+        } else {
+          msg = "This code is for your FREE gift" + (info.giftName ? " (" + info.giftName + ")" : "") +
+                ". Add it to your cart first, then click Apply again.";
+          giftBtn = true;
+        }
       } else if (notApply && v[0]) {
         msg = "This Spin to Win code can't be used on the products in your cart. Some products are not part of this offer.";
       } else if (!notApply) {
@@ -577,6 +617,7 @@
   function closeOverlay() {
     var o = document.querySelector(".psw-overlay");
     if (o) o.remove();
+    if (goStoreAfterClose && !onStore) { goStoreAfterClose = false; location.href = STORE_URL; }
     if (savedOverflow !== null) {
       document.documentElement.style.overflow = savedOverflow[0];
       document.body.style.overflow = savedOverflow[1];
@@ -818,7 +859,10 @@
     // crosshair back in the heading for the Christmas look
     var h2 = side.querySelector("h2");
     if (THEMES[THEME] && h2 && !isGift) h2.insertAdjacentHTML("afterbegin", CROSSHAIR);
-    side.querySelector(".psw-btn:last-child").onclick = function () {
+    var lastBtn = side.querySelector(".psw-btn:last-child");
+    if (!onStore) lastBtn.textContent = "Shop now";          // home page, blog etc.: take them to the store
+    lastBtn.onclick = function () {
+      if (!onStore) goStoreAfterClose = true;
       requestClose();
     };
   }
